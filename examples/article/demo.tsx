@@ -8,8 +8,8 @@ type FetchValues = {
   failed: { error: unknown };
 };
 
-type ThemeValues = { light: null; dark: null };
-type LangValues = { js: null; ts: null };
+type ThemeValues = { light: void; dark: void };
+type LangValues = { js: void; ts: void };
 type ArticleValues = { ready: ArticleValue };
 type ArticleState = keyof ArticleValues;
 
@@ -22,7 +22,6 @@ type ArticleValue = {
 const fetchDefinition = defineMachine<FetchValues>()({
   initial: {
     state: "idle",
-    value: undefined,
   },
   transitions: {
     fetch: (_curr, url: string): Snapshot<FetchValues> => ({
@@ -39,31 +38,27 @@ const fetchDefinition = defineMachine<FetchValues>()({
     }),
     reset: (_curr): Snapshot<FetchValues> => ({
       state: "idle",
-      value: undefined,
     }),
   },
 });
 
 const themeDefinition = defineMachine<ThemeValues>()({
-  initial: { state: "light", value: null },
+  initial: { state: "light" },
   transitions: {
     toggle: (curr) => ({
       state: curr.state === "light" ? "dark" : "light",
-      value: null,
     }),
   },
 });
 
 const langDefinition = defineMachine<LangValues>()({
-  initial: { state: "js", value: null },
+  initial: { state: "js" },
   transitions: {
     setLang: (_curr, lang: keyof LangValues) => ({
       state: lang,
-      value: null,
     }),
     toggle: (curr) => ({
       state: curr.state === "js" ? "ts" : "js",
-      value: null,
     }),
   },
 });

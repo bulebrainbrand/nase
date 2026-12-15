@@ -1,13 +1,18 @@
 export type Snapshot<ValueByState extends Record<string, unknown>> = {
-  [S in keyof ValueByState & string]: {
-    readonly state: S;
-    readonly value: ValueByState[S];
-  };
+  [S in keyof ValueByState & string]: ValueByState[S] extends void
+    ? {
+        readonly state: S;
+        readonly value?: ValueByState[S];
+      }
+    : {
+        readonly state: S;
+        readonly value: ValueByState[S];
+      };
 }[keyof ValueByState & string];
 
 export type SnapshotLike = {
   readonly state: unknown;
-  readonly value: unknown;
+  readonly value?: unknown;
 };
 
 export type TransitionFn<SnapshotType extends SnapshotLike, Args extends any[] = any[]> = (
