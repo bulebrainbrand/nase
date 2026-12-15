@@ -1,0 +1,20 @@
+name: linting-formating
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: voidzero-dev/setup-vp@v1.23.1
+        with:
+          node-version: 24
+      - run: vp i
+      - run: vpr check

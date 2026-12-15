@@ -32,9 +32,13 @@ const createPackageProject = (packageName: string) => {
 };
 
 export default defineConfig({
+  staged:{
+    "*":"vp check --fix"
+  },
   fmt: {
     ignorePatterns: ["AGENT.md", "coverage/**", "design.md", "dist/**"],
   },
+  
   lint: {
     ignorePatterns: ["coverage/**", "dist/**", "node_modules/**"],
     options: {
