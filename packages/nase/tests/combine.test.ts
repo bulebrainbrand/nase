@@ -1,0 +1,225 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import { combine } from "../src/combine";
+import { defineMachine, type Machine, type Snapshot, type User } from "../src/machine";
+
+const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+const firstDefinition = defineMachine<"a" | "b", number>()({
+  initial: { state: "a", value: 1 },
+  transitions: {
+    next: (curr): Snapshot<"a" | "b", number> => ({
+      state: curr.state === "a" ? "b" : "a",
+      value: curr.value + 1,
+    }),
+  },
+});
+
+const secondDefinition = defineMachine<"x" | "y", string>()({
+  initial: { state: "x", value: "one" },
+  transitions: {
+    next: (curr): Snapshot<"x" | "y", string> => ({
+      state: curr.state === "x" ? "y" : "x",
+      value: `${curr.value}!`,
+    }),
+  },
+});
+
+function createSource<S extends string, V>(initial: Snapshot<S, V>) {
+  let current = initial;
+  const listeners = new Set<(state: S, value: V) => void>();
+  const attach = vi.fn((user: User<S, V, Record<string, never>>, signal?: AbortSignal) => {
+    const update = user(current.state, current.value, {}, new AbortController().signal);
+    update(current.state, current.value);
+    listeners.add(update);
+    const detach = () => {
+      listeners.delete(update);
+    };
+    signal?.addEventListener("abort", detach, { once: true });
+    return detach;
+  });
+  const machine: Machine<S, V, Record<string, never>> = {
+    actions: {},
+    getSnapshot: () => current,
+    attach,
+  };
+  return {
+    machine,
+    attach,
+    emit(state: S, value: V) {
+      current = { state, value };
+      for (const listener of Array.from(listeners)) {
+        listener(state, value);
+      }
+    },
+    listenerCount: () => listeners.size,
+  };
+}
+
+describe("combine", () => {
+  it("exposes the combined snapshot and calls the user once initially", () => {
+    const first = firstDefinition.spawn();
+    const second = secondDefinition.spawn();
+    const combined = combine(first, second);
+    const updates = vi.fn();
+
+    expect(combined.getSnapshot()).toEqual({
+      state: ["a", "x"],
+      value: [1, "one"],
+    });
+
+    const detach = combined.attach((_state, _value, actions, signal) => {
+      expect(actions).toEqual({});
+      expect(signal).toBeInstanceOf(AbortSignal);
+      return updates;
+    });
+
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(updates).toHaveBeenLastCalledWith(["a", "x"], [1, "one"]);
+
+    detach();
+  });
+
+  it("batches source updates into one combined notification", async () => {
+    const first = firstDefinition.spawn();
+    const second = secondDefinition.spawn();
+    const combined = combine(first, second);
+    const updates = vi.fn();
+
+    const detach = combined.attach(() => updates);
+    updates.mockClear();
+
+    first.actions.next();
+    second.actions.next();
+
+    expect(updates).not.toHaveBeenCalled();
+
+    await flush();
+
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(updates).toHaveBeenLastCalledWith(["b", "y"], [2, "one!"]);
+
+    detach();
+  });
+
+  it("reads live source snapshots while nobody is attached", () => {
+    const first = firstDefinition.spawn();
+    const second = secondDefinition.spawn();
+    const combined = combine(first, second);
+
+    first.actions.next();
+    second.actions.next();
+
+    expect(combined.getSnapshot()).toEqual({
+      state: ["b", "y"],
+      value: [2, "one!"],
+    });
+  });
+
+  it("subscribes lazily and releases sources after the last detach", () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const second = createSource<"b" | "y", string>({ state: "b", value: "two" });
+    const combined = combine(first.machine, second.machine);
+
+    expect(first.attach).not.toHaveBeenCalled();
+    expect(second.attach).not.toHaveBeenCalled();
+
+    const detachFirst = combined.attach(() => () => {});
+    const detachSecond = combined.attach(() => () => {});
+
+    expect(first.attach).toHaveBeenCalledTimes(1);
+    expect(second.attach).toHaveBeenCalledTimes(1);
+    expect(first.listenerCount()).toBe(1);
+    expect(second.listenerCount()).toBe(1);
+
+    detachFirst();
+    expect(first.listenerCount()).toBe(1);
+
+    detachSecond();
+    expect(first.listenerCount()).toBe(0);
+    expect(second.listenerCount()).toBe(0);
+  });
+
+  it("follows an external abort signal and releases sources", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const second = createSource<"b" | "y", string>({ state: "b", value: "two" });
+    const combined = combine(first.machine, second.machine);
+    const external = new AbortController();
+    const updates = vi.fn();
+
+    const detach = combined.attach(() => updates, external.signal);
+    updates.mockClear();
+
+    external.abort();
+
+    expect(first.listenerCount()).toBe(0);
+    expect(second.listenerCount()).toBe(0);
+
+    first.emit("b", 2);
+    await flush();
+
+    expect(updates).not.toHaveBeenCalled();
+
+    detach();
+  });
+
+  it("returns a no-op detach when the external signal is already aborted", () => {
+    const first = firstDefinition.spawn();
+    const second = secondDefinition.spawn();
+    const combined = combine(first, second);
+    const external = new AbortController();
+    external.abort();
+    const user = vi.fn();
+
+    const detach = combined.attach(user, external.signal);
+
+    expect(user).not.toHaveBeenCalled();
+    expect(detach()).toBeUndefined();
+  });
+
+  it("suppresses duplicate combined snapshots and coalesces notifications", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const second = createSource<"b" | "y", string>({ state: "b", value: "two" });
+    const combined = combine(first.machine, second.machine);
+    const updates = vi.fn();
+
+    const detach = combined.attach(() => updates);
+    updates.mockClear();
+
+    first.emit("a", 1);
+    second.emit("b", "two");
+    await flush();
+
+    expect(updates).not.toHaveBeenCalled();
+
+    first.emit("b", 2);
+    second.emit("y", "three");
+    await flush();
+
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(updates).toHaveBeenLastCalledWith(["b", "y"], [2, "three"]);
+
+    detach();
+  });
+
+  it("delivers an update triggered by the initial combined callback", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const second = createSource<"b" | "y", string>({ state: "b", value: "two" });
+    const combined = combine(first.machine, second.machine);
+    const updates = vi.fn();
+    let triggered = false;
+
+    combined.attach(() => {
+      return () => {
+        updates();
+        if (!triggered) {
+          triggered = true;
+          first.emit("b", 2);
+        }
+      };
+    });
+
+    await flush();
+
+    expect(updates).toHaveBeenCalledTimes(2);
+  });
+});

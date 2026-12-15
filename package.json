@@ -1,0 +1,30 @@
+{
+  "name": "nase-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Machine-driven UI framework workspace",
+  "license": "MIT",
+  "author": "",
+  "workspaces": [
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "build:libs": "vp pack",
+    "check": "vp check",
+    "test": "vp test run --coverage",
+    "test:watch": "vp test watch"
+  },
+  "devDependencies": {
+    "@nase/jsx": "workspace:*",
+    "@vitest/coverage-v8": "5.1.2",
+    "jsdom": "^31.3.0",
+    "nase": "workspace:*",
+    "vite-plus": "^1.10.0"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

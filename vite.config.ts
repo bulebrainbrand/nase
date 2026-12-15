@@ -1,0 +1,42 @@
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  fmt: {
+    ignorePatterns: ["AGENT.md", "coverage/**", "design.md", "dist/**"],
+  },
+  lint: {
+    ignorePatterns: ["coverage/**", "dist/**", "node_modules/**"],
+    options: {
+      typeAware: true,
+      typeCheck: true,
+    },
+    rules: {
+      "typescript/no-base-to-string": "off",
+      "typescript/restrict-template-expressions": "off",
+    },
+  },
+  test: {
+    projects: ["./packages/nase", "./packages/jsx"],
+    coverage: {
+      provider: "v8",
+      include: ["packages/*/src/**/*.ts"],
+      exclude: ["packages/*/src/**/*.d.ts"],
+      reporter: ["text", "html"],
+      thresholds: {
+        lines: 100,
+        functions: 100,
+        branches: 100,
+        statements: 100,
+      },
+    },
+  },
+  pack: {
+    workspace: ["packages/*"],
+    format: ["esm"],
+    dts: true,
+    platform: "neutral",
+    target: "es2022",
+    sourcemap: true,
+  },
+  defaultPackage: "./",
+});
