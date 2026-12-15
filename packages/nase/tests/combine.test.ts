@@ -176,7 +176,7 @@ describe("combine", () => {
     const updates = vi.fn();
     const addExternalListener = vi.spyOn(external.signal, "addEventListener");
     const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
-    let addInternalListener: ReturnType<typeof vi.spyOn> | undefined;
+    let addInternalListener: ReturnType<typeof vi.spyOn>;
 
     const detach = combined.attach((_state, _value, _actions, signal) => {
       addInternalListener = vi.spyOn(signal, "addEventListener");

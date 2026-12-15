@@ -246,7 +246,7 @@ describe("machine", () => {
     const signals: AbortSignal[] = [];
     const addExternalListener = vi.spyOn(external.signal, "addEventListener");
     const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
-    let addInternalListener: ReturnType<typeof vi.spyOn> | undefined;
+    let addInternalListener: ReturnType<typeof vi.spyOn>;
 
     machine.attach((_state, _value, _actions, signal) => {
       signals.push(signal);
