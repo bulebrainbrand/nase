@@ -5,14 +5,16 @@ import { h, mount, patch, unmount, type VNode } from "../src/vdom";
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
-const definition = defineMachine<"idle" | "active", number>()({
+type Values = { idle: number; active: number };
+
+const definition = defineMachine<Values>()({
   initial: { state: "idle", value: 0 },
   transitions: {
-    activate: (curr): Snapshot<"idle" | "active", number> => ({
+    activate: (curr): Snapshot<Values> => ({
       state: "active",
       value: curr.value,
     }),
-    setValue: (curr, value: number): Snapshot<"idle" | "active", number> => ({
+    setValue: (curr, value: number): Snapshot<Values> => ({
       state: curr.state,
       value,
     }),
@@ -29,7 +31,7 @@ describe("createRenderUser", () => {
     const machine = definition.spawn();
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const user = createRenderUser<"idle" | "active", number, typeof machine.actions>(
+    const user = createRenderUser<Snapshot<Values>, typeof machine.actions>(
       container,
       ({ state, value, actions }) =>
         h("button", { onClick: () => actions.setValue(value + 1) }, `${state}:${value}`),
@@ -54,18 +56,17 @@ describe("createRenderUser", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const machine = definition.spawn();
-    const user = createRenderUser<"idle" | "active", number, typeof machine.actions>(
-      container,
-      () => h("div", null, "content"),
+    const user = createRenderUser<Snapshot<Values>, typeof machine.actions>(container, () =>
+      h("div", null, "content"),
     );
     const controller = new AbortController();
-    const update = user("idle", 0, machine.actions, controller.signal);
+    const update = user({ state: "idle", value: 0 }, machine.actions, controller.signal);
 
     controller.abort();
 
     expect(container.childNodes.length).toBe(0);
 
-    update("idle", 0);
+    update({ state: "idle", value: 0 });
     expect(container.textContent).toBe("content");
   });
 });
@@ -80,14 +81,8 @@ describe("Mount", () => {
       null,
       h(Mount, {
         machine,
-        render: ({
-          state,
-          value,
-        }: {
-          state: "idle" | "active";
-          value: number;
-          actions: typeof machine.actions;
-        }) => h("p", { "data-mounted": state }, `${state}:${value}`),
+        render: ({ state, value }: Snapshot<Values> & { actions: typeof machine.actions }) =>
+          h("p", { "data-mounted": state }, `${state}:${value}`),
       }),
     );
 
@@ -108,7 +103,7 @@ describe("Mount", () => {
     const attach = vi.spyOn(machine, "attach");
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const render = ({ state, value }: { state: string; value: number; actions: unknown }) =>
+    const render = ({ state, value }: Snapshot<Values> & { actions: typeof machine.actions }) =>
       h("p", { "data-mounted": state }, `${state}:${value}`);
     const prev = h("main", null, h(Mount, { machine, render }), h("span", null, "sibling"));
     mount(prev, container);
@@ -138,13 +133,8 @@ describe("Mount", () => {
       null,
       h(Mount, {
         machine,
-        render: ({
-          state,
-        }: {
-          state: "idle" | "active";
-          value: number;
-          actions: typeof machine.actions;
-        }) => h("p", { "data-mounted": state }, state),
+        render: ({ state }: Snapshot<Values> & { actions: typeof machine.actions }) =>
+          h("p", { "data-mounted": state }, state),
       }),
     );
     mount(app, container);

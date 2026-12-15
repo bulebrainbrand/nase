@@ -1,19 +1,17 @@
 import { combine, defineMachine, type Snapshot, type User } from "nase";
 import { createRenderUser, h, Mount, type VNode } from "@nase/jsx";
 
-type FetchState = "idle" | "pending" | "success" | "failed";
-
-type FetchValue = {
-  url: string | null;
-  data: unknown;
-  error: unknown;
+type FetchValues = {
+  idle: void;
+  pending: { url: string };
+  success: { data: unknown };
+  failed: { error: unknown };
 };
 
-type ThemeState = "light" | "dark";
-
-type LangState = "js" | "ts";
-
-type ArticleState = "ready";
+type ThemeValues = { light: null; dark: null };
+type LangValues = { js: null; ts: null };
+type ArticleValues = { ready: ArticleValue };
+type ArticleState = keyof ArticleValues;
 
 type ArticleValue = {
   title: string;
@@ -21,49 +19,49 @@ type ArticleValue = {
   snippets: Array<{ title: string; js: string; ts: string }>;
 };
 
-const fetchDefinition = defineMachine<FetchState, FetchValue>()({
+const fetchDefinition = defineMachine<FetchValues>()({
   initial: {
     state: "idle",
-    value: { url: null, data: null, error: null },
+    value: undefined,
   },
   transitions: {
-    fetch: (curr, url: string): Snapshot<FetchState, FetchValue> => ({
+    fetch: (_curr, url: string): Snapshot<FetchValues> => ({
       state: "pending",
-      value: { ...curr.value, url, error: null },
+      value: { url },
     }),
-    succeed: (curr, data: unknown): Snapshot<FetchState, FetchValue> => ({
+    succeed: (_curr, data: unknown): Snapshot<FetchValues> => ({
       state: "success",
-      value: { ...curr.value, data, error: null },
+      value: { data },
     }),
-    fail: (curr, error: unknown): Snapshot<FetchState, FetchValue> => ({
+    fail: (_curr, error: unknown): Snapshot<FetchValues> => ({
       state: "failed",
-      value: { ...curr.value, error },
+      value: { error },
     }),
-    reset: (_curr): Snapshot<FetchState, FetchValue> => ({
+    reset: (_curr): Snapshot<FetchValues> => ({
       state: "idle",
-      value: { url: null, data: null, error: null },
+      value: undefined,
     }),
   },
 });
 
-const themeDefinition = defineMachine<ThemeState, null>()({
+const themeDefinition = defineMachine<ThemeValues>()({
   initial: { state: "light", value: null },
   transitions: {
-    toggle: (curr): Snapshot<ThemeState, null> => ({
+    toggle: (curr) => ({
       state: curr.state === "light" ? "dark" : "light",
       value: null,
     }),
   },
 });
 
-const langDefinition = defineMachine<LangState, null>()({
+const langDefinition = defineMachine<LangValues>()({
   initial: { state: "js", value: null },
   transitions: {
-    setLang: (_curr, lang: LangState): Snapshot<LangState, null> => ({
+    setLang: (_curr, lang: keyof LangValues) => ({
       state: lang,
       value: null,
     }),
-    toggle: (curr): Snapshot<LangState, null> => ({
+    toggle: (curr) => ({
       state: curr.state === "js" ? "ts" : "js",
       value: null,
     }),
@@ -95,7 +93,7 @@ const articleValue: ArticleValue = {
   ],
 };
 
-const articleDefinition = defineMachine<ArticleState, ArticleValue>()({
+const articleDefinition = defineMachine<ArticleValues>()({
   initial: { state: "ready", value: articleValue },
   transitions: {},
 });
@@ -106,9 +104,8 @@ export const langMachine = langDefinition.spawn();
 export const articleMachine = articleDefinition.spawn();
 export const statusMachine = combine(fetchMachine, langMachine);
 
-export const userForFetch: User<FetchState, FetchValue, typeof fetchMachine.actions> = (
-  _initialState,
-  _initialValue,
+export const userForFetch: User<Snapshot<FetchValues>, typeof fetchMachine.actions> = (
+  _initial,
   actions,
   signal,
 ) => {
@@ -120,14 +117,14 @@ export const userForFetch: User<FetchState, FetchValue, typeof fetchMachine.acti
     },
     { once: true },
   );
-  return (state, value) => {
-    if (state !== "pending" || !value.url) {
+  return (snapshot) => {
+    if (snapshot.state !== "pending") {
       return;
     }
     controller?.abort();
     controller = new AbortController();
     const current = controller;
-    fetch(value.url, { signal: current.signal })
+    fetch(snapshot.value.url, { signal: current.signal })
       .then((response) => {
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`);
@@ -147,9 +144,8 @@ export const userForFetch: User<FetchState, FetchValue, typeof fetchMachine.acti
   };
 };
 
-export const userForDom: User<ThemeState, null, typeof themeMachine.actions> = (
-  _initialState,
-  _initialValue,
+export const userForDom: User<Snapshot<ThemeValues>, typeof themeMachine.actions> = (
+  _initial,
   _actions,
   signal,
 ) => {
@@ -157,8 +153,8 @@ export const userForDom: User<ThemeState, null, typeof themeMachine.actions> = (
     delete document.documentElement.dataset.theme;
   };
   signal.addEventListener("abort", clear, { once: true });
-  return (state) => {
-    document.documentElement.dataset.theme = state;
+  return (snapshot) => {
+    document.documentElement.dataset.theme = snapshot.state;
   };
 };
 
@@ -178,11 +174,9 @@ function CodeBlock(props: { title: string; js: string; ts: string }): VNode {
   );
 }
 
-function FetchPanel(props: {
-  state: FetchState;
-  value: FetchValue;
-  actions: typeof fetchMachine.actions;
-}): VNode {
+function FetchPanel(
+  props: Snapshot<FetchValues> & { actions: typeof fetchMachine.actions },
+): VNode {
   return (
     <section class="panel" data-panel="fetch">
       <h2>fetchMachine</h2>
@@ -203,15 +197,14 @@ function FetchPanel(props: {
   );
 }
 
-function StatusPanel(props: {
-  state: readonly [FetchState, LangState];
-  value: readonly [FetchValue, null];
-}): VNode {
+function StatusPanel(props: ReturnType<typeof statusMachine.getSnapshot>): VNode {
+  const fetchSnapshot = fetchMachine.getSnapshot();
+  const url = fetchSnapshot.state === "pending" ? fetchSnapshot.value.url : "none";
   return (
     <section class="panel" data-panel="status">
       <h2>combine</h2>
       <p data-status>{`fetch=${props.state[0]} lang=${props.state[1]}`}</p>
-      <p data-status-url>{`url=${props.value[0].url ?? "none"}`}</p>
+      <p data-status-url>{`url=${url}`}</p>
     </section>
   );
 }
@@ -251,16 +244,8 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
           ))}
         </section>
         <aside class="sidebar">
-          <Mount
-            machine={fetchMachine}
-            render={({ state, value, actions }) => (
-              <FetchPanel state={state} value={value} actions={actions} />
-            )}
-          />
-          <Mount
-            machine={statusMachine}
-            render={({ state, value }) => <StatusPanel state={state} value={value} />}
-          />
+          <Mount machine={fetchMachine} render={(snapshot) => <FetchPanel {...snapshot} />} />
+          <Mount machine={statusMachine} render={(snapshot) => <StatusPanel {...snapshot} />} />
         </aside>
       </main>
     </div>
@@ -270,7 +255,7 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
 export function mountDemo(container: HTMLElement): void {
   themeMachine.attach(userForDom);
   fetchMachine.attach(userForFetch);
-  const articleUser = createRenderUser<ArticleState, ArticleValue, typeof articleMachine.actions>(
+  const articleUser = createRenderUser<Snapshot<ArticleValues>, typeof articleMachine.actions>(
     container,
     App,
   );

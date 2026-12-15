@@ -1,52 +1,51 @@
-import type { Machine, Snapshot, User } from "./machine";
+import type { Machine, SnapshotLike, User } from "./machine";
 
-export type StateOf<M extends Machine<any, any, any>> =
-  M extends Machine<infer S, any, any> ? S : never;
+export type StateOf<M extends Machine<any, any>> =
+  M extends Machine<infer S, any> ? S["state"] : never;
 
-export type ValueOf<M extends Machine<any, any, any>> =
-  M extends Machine<any, infer V, any> ? V : never;
+export type ValueOf<M extends Machine<any, any>> =
+  M extends Machine<infer S, any> ? S["value"] : never;
 
-type CombinedState<
-  M1 extends Machine<any, any, any>,
-  M2 extends Machine<any, any, any>,
-> = readonly [StateOf<M1>, StateOf<M2>];
-
-type CombinedValue<
-  M1 extends Machine<any, any, any>,
-  M2 extends Machine<any, any, any>,
-> = readonly [ValueOf<M1>, ValueOf<M2>];
+type SnapshotOf<M extends Machine<any, any>> = ReturnType<M["getSnapshot"]>;
 
 type CombinedSnapshot<
-  M1 extends Machine<any, any, any>,
-  M2 extends Machine<any, any, any>,
-> = Snapshot<CombinedState<M1, M2>, CombinedValue<M1, M2>>;
+  First extends SnapshotLike,
+  Second extends SnapshotLike,
+> = First extends SnapshotLike
+  ? Second extends SnapshotLike
+    ? {
+        readonly state: readonly [First["state"], Second["state"]];
+        readonly value: readonly [First["value"], Second["value"]];
+      }
+    : never
+  : never;
 
-type Listener<M1 extends Machine<any, any, any>, M2 extends Machine<any, any, any>> = {
-  update: (state: CombinedState<M1, M2>, value: CombinedValue<M1, M2>) => void;
-  state: CombinedState<M1, M2>;
-  value: CombinedValue<M1, M2>;
+type Listener<SnapshotType extends SnapshotLike> = {
+  update: (snapshot: SnapshotType) => void;
+  snapshot: SnapshotType;
 };
 
 function sameTuple(a: readonly unknown[], b: readonly unknown[]): boolean {
   return Object.is(a[0], b[0]) && Object.is(a[1], b[1]);
 }
 
-export function combine<M1 extends Machine<any, any, any>, M2 extends Machine<any, any, any>>(
+export function combine<M1 extends Machine<any, any>, M2 extends Machine<any, any>>(
   m1: M1,
   m2: M2,
-): Machine<CombinedState<M1, M2>, CombinedValue<M1, M2>, Record<string, never>> {
+): Machine<CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>, Record<string, never>> {
+  type Combined = CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>;
   const actions = Object.freeze({}) as Record<string, never>;
-  const listeners = new Set<Listener<M1, M2>>();
+  const listeners = new Set<Listener<Combined>>();
   let sources: AbortController | null = null;
   let flushScheduled = false;
 
-  const read = (): CombinedSnapshot<M1, M2> => {
+  const read = (): Combined => {
     const first = m1.getSnapshot();
     const second = m2.getSnapshot();
     return {
-      state: [first.state, second.state] as const,
-      value: [first.value, second.value] as const,
-    };
+      state: [first.state, second.state],
+      value: [first.value, second.value],
+    } as unknown as Combined;
   };
 
   const notify = () => {
@@ -59,14 +58,19 @@ export function combine<M1 extends Machine<any, any, any>, M2 extends Machine<an
       for (const listener of Array.from(listeners)) {
         const snapshot = read();
         if (
-          sameTuple(listener.state, snapshot.state) &&
-          sameTuple(listener.value, snapshot.value)
+          sameTuple(
+            listener.snapshot.state as readonly unknown[],
+            snapshot.state as readonly unknown[],
+          ) &&
+          sameTuple(
+            listener.snapshot.value as readonly unknown[],
+            snapshot.value as readonly unknown[],
+          )
         ) {
           continue;
         }
-        listener.state = snapshot.state;
-        listener.value = snapshot.value;
-        listener.update(snapshot.state, snapshot.value);
+        listener.snapshot = snapshot;
+        listener.update(snapshot);
       }
     });
   };
@@ -75,7 +79,7 @@ export function combine<M1 extends Machine<any, any, any>, M2 extends Machine<an
     const controller = new AbortController();
     sources = controller;
     let ready = false;
-    const sourceUser: User<any, any, any> = () => () => {
+    const sourceUser: User<any, any> = () => () => {
       if (ready) {
         notify();
       }
@@ -91,7 +95,7 @@ export function combine<M1 extends Machine<any, any, any>, M2 extends Machine<an
   };
 
   const attach = (
-    user: User<CombinedState<M1, M2>, CombinedValue<M1, M2>, Record<string, never>>,
+    user: User<Combined, Record<string, never>>,
     externalSignal?: AbortSignal,
   ): (() => void) => {
     if (externalSignal?.aborted) {
@@ -101,20 +105,15 @@ export function combine<M1 extends Machine<any, any, any>, M2 extends Machine<an
     const handleExternalAbort = () => controller.abort();
     externalSignal?.addEventListener("abort", handleExternalAbort, { once: true });
     const initial = read();
-    const update = user(initial.state, initial.value, actions, controller.signal);
-    const listener: Listener<M1, M2> = {
-      update,
-      state: initial.state,
-      value: initial.value,
-    };
+    const update = user(initial, actions, controller.signal);
+    const listener: Listener<Combined> = { update, snapshot: initial };
     listeners.add(listener);
     if (listeners.size === 1) {
       subscribe();
     }
     const latest = read();
-    listener.state = latest.state;
-    listener.value = latest.value;
-    update(latest.state, latest.value);
+    listener.snapshot = latest;
+    update(latest);
     controller.signal.addEventListener(
       "abort",
       () => {
@@ -129,9 +128,5 @@ export function combine<M1 extends Machine<any, any, any>, M2 extends Machine<an
     return () => controller.abort();
   };
 
-  return {
-    actions,
-    getSnapshot: read,
-    attach,
-  };
+  return { actions, getSnapshot: read, attach };
 }

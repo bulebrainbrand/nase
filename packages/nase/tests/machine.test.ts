@@ -3,36 +3,38 @@ import { createMachine, defineMachine, type Snapshot, type User } from "../src/m
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
-type CounterState = "idle" | "running";
 type CounterValue = { count: number };
+type CounterValues = { idle: CounterValue; running: CounterValue };
 
-const counterDefinition = defineMachine<CounterState, CounterValue>()({
+const counterDefinition = defineMachine<CounterValues>()({
   initial: { state: "idle", value: { count: 0 } },
   transitions: {
-    start: (curr): Snapshot<CounterState, CounterValue> => ({
+    start: (curr): Snapshot<CounterValues> => ({
       state: "running",
       value: curr.value,
     }),
-    increment: (curr, amount: number): Snapshot<CounterState, CounterValue> => ({
+    increment: (curr, amount: number): Snapshot<CounterValues> => ({
       state: curr.state,
       value: { count: curr.value.count + amount },
     }),
-    guard: (curr): Snapshot<CounterState, CounterValue> => curr,
-    same: (curr): Snapshot<CounterState, CounterValue> => ({
+    guard: (curr): Snapshot<CounterValues> => curr,
+    same: (curr): Snapshot<CounterValues> => ({
       state: curr.state,
       value: { count: curr.value.count },
     }),
   },
 });
 
-const numberDefinition = defineMachine<"idle" | "ready", number>()({
+type NumberValues = { idle: number; ready: number };
+
+const numberDefinition = defineMachine<NumberValues>()({
   initial: { state: "idle", value: 0 },
   transitions: {
-    set: (_curr, value: number): Snapshot<"idle" | "ready", number> => ({
+    set: (_curr, value: number): Snapshot<NumberValues> => ({
       state: "ready",
       value,
     }),
-    noop: (curr): Snapshot<"idle" | "ready", number> => ({
+    noop: (curr): Snapshot<NumberValues> => ({
       state: curr.state,
       value: curr.value,
     }),
@@ -66,22 +68,21 @@ describe("machine", () => {
 
   it("calls the user once with the initial snapshot and the actions object", () => {
     const machine = counterDefinition.spawn();
-    const updates: Array<[CounterState, CounterValue]> = [];
+    const updates: Snapshot<CounterValues>[] = [];
     const signals: AbortSignal[] = [];
 
-    const detach = machine.attach((state, value, actions, signal) => {
-      expect(state).toBe("idle");
-      expect(value).toEqual({ count: 0 });
+    const detach = machine.attach((snapshot, actions, signal) => {
+      expect(snapshot).toEqual({ state: "idle", value: { count: 0 } });
       expect(actions).toBe(machine.actions);
       signals.push(signal);
-      return (nextState, nextValue) => {
-        updates.push([nextState, nextValue]);
+      return (nextSnapshot) => {
+        updates.push(nextSnapshot);
       };
     });
 
     expect(signals.length).toBe(1);
     expect(signals[0].aborted).toBe(false);
-    expect(updates).toEqual([["idle", { count: 0 }]]);
+    expect(updates).toEqual([{ state: "idle", value: { count: 0 } }]);
 
     detach();
   });
@@ -101,7 +102,7 @@ describe("machine", () => {
     await flush();
 
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledWith("idle", { count: 3 });
+    expect(listener).toHaveBeenCalledWith({ state: "idle", value: { count: 3 } });
   });
 
   it("schedules one flush for a synchronous batch", async () => {
@@ -130,7 +131,7 @@ describe("machine", () => {
     await flush();
 
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledWith("idle", { count: 0 });
+    expect(listener).toHaveBeenCalledWith({ state: "idle", value: { count: 0 } });
   });
 
   it("does not schedule a flush for an unchanged snapshot", () => {
@@ -194,7 +195,7 @@ describe("machine", () => {
     await flush();
 
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledWith("ready", 1);
+    expect(listener).toHaveBeenCalledWith({ state: "ready", value: 1 });
   });
 
   it("delivers an update triggered by the initial callback", async () => {
@@ -202,9 +203,9 @@ describe("machine", () => {
     const values: number[] = [];
     let triggered = false;
 
-    machine.attach((_state, _value, actions) => {
-      return (_nextState, nextValue) => {
-        values.push(nextValue);
+    machine.attach((_initial, actions) => {
+      return (snapshot) => {
+        values.push(snapshot.value);
         if (!triggered) {
           triggered = true;
           actions.set(1);
@@ -222,7 +223,7 @@ describe("machine", () => {
     const update = vi.fn();
     const signals: AbortSignal[] = [];
 
-    const detach = machine.attach((_state, _value, _actions, signal) => {
+    const detach = machine.attach((_initial, _actions, signal) => {
       signals.push(signal);
       return update;
     });
@@ -248,7 +249,7 @@ describe("machine", () => {
     const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
     let addInternalListener: ReturnType<typeof vi.spyOn>;
 
-    machine.attach((_state, _value, _actions, signal) => {
+    machine.attach((_initial, _actions, signal) => {
       signals.push(signal);
       addInternalListener = vi.spyOn(signal, "addEventListener");
       return update;
@@ -283,7 +284,7 @@ describe("machine", () => {
   });
 
   it("supports direct definition, factory and createMachine forms", () => {
-    const directFactory = defineMachine({
+    const directFactory = defineMachine<{ idle: number }>()({
       initial: { state: "idle" as const, value: 0 },
       transitions: {
         add: (curr, amount: number) => ({
@@ -299,7 +300,10 @@ describe("machine", () => {
     expect(directMachine.getSnapshot()).toEqual({ state: "idle", value: 4 });
     expect(directFactory.initial).toEqual({ state: "idle", value: 0 });
 
-    const created = createMachine({
+    const created = createMachine<
+      { ready: string },
+      { reset: (curr: Snapshot<{ ready: string }>) => Snapshot<{ ready: string }> }
+    >({
       initial: { state: "ready" as const, value: "ok" },
       transitions: {
         reset: (curr) => ({ state: curr.state, value: "reset" }),
@@ -313,9 +317,8 @@ describe("machine", () => {
 
   it("allows a typed user to be attached", () => {
     const machine = numberDefinition.spawn();
-    const user: User<"idle" | "ready", number, typeof machine.actions> = (
-      _state,
-      _value,
+    const user: User<Snapshot<NumberValues>, typeof machine.actions> = (
+      _initial,
       actions,
       _signal,
     ) => {
@@ -341,12 +344,12 @@ describe("machine", () => {
     await flush();
 
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledWith("running", { count: 0 });
+    expect(listener).toHaveBeenCalledWith({ state: "running", value: { count: 0 } });
 
     machine.actions.increment(1);
     await flush();
 
     expect(listener).toHaveBeenCalledTimes(2);
-    expect(listener).toHaveBeenLastCalledWith("running", { count: 1 });
+    expect(listener).toHaveBeenLastCalledWith({ state: "running", value: { count: 1 } });
   });
 });
