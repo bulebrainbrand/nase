@@ -1,4 +1,35 @@
-import { defineConfig } from "vite-plus";
+import { dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { defineConfig, type TestUserConfig } from "vite-plus";
+
+// Inline projects need object or function entries, never config file paths: @mizchi/mutator-vitest
+// attaches its instrument plugin to the entries it wraps, and plugins named by a config path are not
+// wrapped. Each function entry loads its package config by absolute URL, so it stays outside the Vite
+// server's watcher: a watched config is re-imported with a fresh URL, and its module-level test options
+// would then land in the root config.
+const packageConfigUrlOf = (packageName: string) =>
+  pathToFileURL(fileURLToPath(new URL(`./packages/${packageName}/vite.config.ts`, import.meta.url)))
+    .href;
+
+const createPackageProject = (packageName: string) => {
+  const configUrl = packageConfigUrlOf(packageName);
+  return async (environment: { name?: string }) => {
+    const packageConfig = (await import(configUrl)).default as {
+      plugins?: unknown[];
+      test: TestUserConfig;
+    };
+    return {
+      root: dirname(fileURLToPath(configUrl)),
+      plugins: packageConfig.plugins,
+      test: {
+        ...packageConfig.test,
+        name: environment.name,
+        environment: packageConfig.test.environment,
+        include: packageConfig.test.include,
+      },
+    };
+  };
+};
 
 export default defineConfig({
   fmt: {
@@ -16,7 +47,7 @@ export default defineConfig({
     },
   },
   test: {
-    projects: ["./packages/nase", "./packages/jsx"],
+    projects: [createPackageProject("nase"), createPackageProject("jsx")],
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.ts"],
