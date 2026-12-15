@@ -16,7 +16,7 @@
     "check": "vp check",
     "test": "vp test run --coverage",
     "test:watch": "vp test watch",
-    "mutator":"vpx mutator"
+    "mutator": "vpx mutator"
   },
   "devDependencies": {
     "@mizchi/mutator": "^0.5.8",

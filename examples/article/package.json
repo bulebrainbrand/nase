@@ -1,6 +1,6 @@
 {
-    "dependencies": {
-                "nase":"file:../../packages/nase",
-        "@nase/jsx":"file:../../packages/jsx"
-    }
+  "dependencies": {
+    "@nase/jsx": "file:../../packages/jsx",
+    "nase": "file:../../packages/nase"
+  }
 }

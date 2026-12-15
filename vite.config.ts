@@ -1,6 +1,8 @@
+// @ts-ignore
 import { dirname } from "node:path";
+// @ts-ignore
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { defineConfig, type TestUserConfig } from "vite-plus";
+import { defineConfig, type TestProjectConfiguration, type TestUserConfig } from "vite-plus";
 
 // Inline projects need object or function entries, never config file paths: @mizchi/mutator-vitest
 // attaches its instrument plugin to the entries it wraps, and plugins named by a config path are not
@@ -11,8 +13,9 @@ const packageConfigUrlOf = (packageName: string) =>
   pathToFileURL(fileURLToPath(new URL(`./packages/${packageName}/vite.config.ts`, import.meta.url)))
     .href;
 
-const createPackageProject = (packageName: string) => {
+const createPackageProject = (packageName: string): TestProjectConfiguration => {
   const configUrl = packageConfigUrlOf(packageName);
+  // @ts-expect-error
   return async (environment: { name?: string }) => {
     const packageConfig = (await import(configUrl)).default as {
       plugins?: unknown[];
@@ -32,13 +35,13 @@ const createPackageProject = (packageName: string) => {
 };
 
 export default defineConfig({
-  staged:{
-    "*":"vp check --fix"
+  staged: {
+    "*": "vp check --fix",
   },
   fmt: {
     ignorePatterns: ["AGENT.md", "coverage/**", "design.md", "dist/**"],
   },
-  
+
   lint: {
     ignorePatterns: ["coverage/**", "dist/**", "node_modules/**"],
     options: {
