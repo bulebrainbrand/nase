@@ -101,6 +101,22 @@ describe("combine", () => {
     detach();
   });
 
+  it("schedules one flush for a synchronous source batch", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const second = createSource<"b" | "y", string>({ state: "b", value: "two" });
+    const combined = combine(first.machine, second.machine);
+    const detach = combined.attach(() => () => {});
+    const schedule = vi.spyOn(globalThis, "queueMicrotask");
+
+    first.emit("b", 2);
+    second.emit("y", "three");
+
+    expect(schedule).toHaveBeenCalledTimes(1);
+    schedule.mockRestore();
+    await flush();
+    detach();
+  });
+
   it("reads live source snapshots while nobody is attached", () => {
     const first = firstDefinition.spawn();
     const second = secondDefinition.spawn();
@@ -139,17 +155,41 @@ describe("combine", () => {
     expect(second.listenerCount()).toBe(0);
   });
 
+  it("does not schedule a flush for initial source callbacks", () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const second = createSource<"b" | "y", string>({ state: "b", value: "two" });
+    const combined = combine(first.machine, second.machine);
+    const schedule = vi.spyOn(globalThis, "queueMicrotask");
+
+    const detach = combined.attach(() => () => {});
+
+    expect(schedule).not.toHaveBeenCalled();
+    schedule.mockRestore();
+    detach();
+  });
+
   it("follows an external abort signal and releases sources", async () => {
     const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
     const second = createSource<"b" | "y", string>({ state: "b", value: "two" });
     const combined = combine(first.machine, second.machine);
     const external = new AbortController();
     const updates = vi.fn();
+    const addExternalListener = vi.spyOn(external.signal, "addEventListener");
+    const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
+    let addInternalListener: ReturnType<typeof vi.spyOn> | undefined;
 
-    const detach = combined.attach(() => updates, external.signal);
+    const detach = combined.attach((_state, _value, _actions, signal) => {
+      addInternalListener = vi.spyOn(signal, "addEventListener");
+      return updates;
+    }, external.signal);
     updates.mockClear();
 
+    expect(addExternalListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+    expect(addInternalListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+
     external.abort();
+
+    expect(removeExternalListener).toHaveBeenCalledWith("abort", expect.any(Function));
 
     expect(first.listenerCount()).toBe(0);
     expect(second.listenerCount()).toBe(0);
@@ -197,6 +237,28 @@ describe("combine", () => {
 
     expect(updates).toHaveBeenCalledTimes(1);
     expect(updates).toHaveBeenLastCalledWith(["b", "y"], [2, "three"]);
+
+    detach();
+  });
+
+  it("compares each combined state and value position independently", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const second = createSource<"b" | "y", string>({ state: "b", value: "two" });
+    const combined = combine(first.machine, second.machine);
+    const updates = vi.fn();
+    const detach = combined.attach(() => updates);
+    updates.mockClear();
+
+    first.emit("b", 1);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(updates).toHaveBeenLastCalledWith(["b", "b"], [1, "two"]);
+
+    updates.mockClear();
+    second.emit("b", "changed");
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(updates).toHaveBeenLastCalledWith(["b", "b"], [1, "changed"]);
 
     detach();
   });

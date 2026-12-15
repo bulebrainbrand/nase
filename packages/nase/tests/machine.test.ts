@@ -104,6 +104,19 @@ describe("machine", () => {
     expect(listener).toHaveBeenCalledWith("idle", { count: 3 });
   });
 
+  it("schedules one flush for a synchronous batch", async () => {
+    const machine = counterDefinition.spawn();
+    machine.attach(() => () => {});
+    const schedule = vi.spyOn(globalThis, "queueMicrotask");
+
+    machine.actions.increment(1);
+    machine.actions.increment(2);
+
+    expect(schedule).toHaveBeenCalledTimes(1);
+    schedule.mockRestore();
+    await flush();
+  });
+
   it("skips notifications when a guard returns the same snapshot", async () => {
     const machine = counterDefinition.spawn();
     const listener = vi.fn();
@@ -118,6 +131,17 @@ describe("machine", () => {
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener).toHaveBeenCalledWith("idle", { count: 0 });
+  });
+
+  it("does not schedule a flush for an unchanged snapshot", () => {
+    const machine = counterDefinition.spawn();
+    machine.attach(() => () => {});
+    const schedule = vi.spyOn(globalThis, "queueMicrotask");
+
+    machine.actions.guard();
+
+    expect(schedule).not.toHaveBeenCalled();
+    schedule.mockRestore();
   });
 
   it("does not notify when the batched result equals the last notified value", async () => {
@@ -220,14 +244,23 @@ describe("machine", () => {
     const external = new AbortController();
     const update = vi.fn();
     const signals: AbortSignal[] = [];
+    const addExternalListener = vi.spyOn(external.signal, "addEventListener");
+    const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
+    let addInternalListener: ReturnType<typeof vi.spyOn> | undefined;
 
     machine.attach((_state, _value, _actions, signal) => {
       signals.push(signal);
+      addInternalListener = vi.spyOn(signal, "addEventListener");
       return update;
     }, external.signal);
     update.mockClear();
 
+    expect(addExternalListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+    expect(addInternalListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+
     external.abort();
+
+    expect(removeExternalListener).toHaveBeenCalledWith("abort", expect.any(Function));
 
     expect(signals[0].aborted).toBe(true);
 
@@ -296,5 +329,24 @@ describe("machine", () => {
     expect(machine.getSnapshot()).toEqual({ state: "ready", value: 1 });
 
     detach();
+  });
+
+  it("notifies when only the state changes", async () => {
+    const machine = counterDefinition.spawn();
+    const listener = vi.fn();
+    machine.attach(() => listener);
+    listener.mockClear();
+
+    machine.actions.start();
+    await flush();
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith("running", { count: 0 });
+
+    machine.actions.increment(1);
+    await flush();
+
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenLastCalledWith("running", { count: 1 });
   });
 });
