@@ -24,19 +24,19 @@ const fetchDefinition = defineMachine<FetchValues>()({
     state: "idle",
   },
   transitions: {
-    fetch: (_curr, url: string): Snapshot<FetchValues> => ({
+    fetch: (_curr, url: string) => ({
       state: "pending",
       value: { url },
     }),
-    succeed: (_curr, data: unknown): Snapshot<FetchValues> => ({
+    succeed: (_curr, data: unknown) => ({
       state: "success",
       value: { data },
     }),
-    fail: (_curr, error: unknown): Snapshot<FetchValues> => ({
+    fail: (_curr, error: unknown) => ({
       state: "failed",
       value: { error },
     }),
-    reset: (_curr): Snapshot<FetchValues> => ({
+    reset: (_curr) => ({
       state: "idle",
     }),
   },
@@ -54,7 +54,7 @@ const themeDefinition = defineMachine<ThemeValues>()({
 const langDefinition = defineMachine<LangValues>()({
   initial: { state: "js" },
   transitions: {
-    setLang: (_curr, lang: keyof LangValues) => ({
+    setLang: (_curr, lang) => ({
       state: lang,
     }),
     toggle: (curr) => ({
@@ -93,7 +93,7 @@ const articleDefinition = defineMachine<ArticleValues>()({
   transitions: {},
 });
 
-export const fetchMachine = fetchDefinition.spawn();
+const fetchMachine = fetchDefinition.spawn();
 export const themeMachine = themeDefinition.spawn();
 export const langMachine = langDefinition.spawn();
 export const articleMachine = articleDefinition.spawn();
@@ -247,7 +247,7 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
   );
 }
 
-export function mountDemo(container: HTMLElement): void {
+export function mountDemo(container: HTMLElement) {
   themeMachine.attach(userForDom);
   fetchMachine.attach(userForFetch);
   const articleUser = createRenderUser<Snapshot<ArticleValues>, typeof articleMachine.actions>(
