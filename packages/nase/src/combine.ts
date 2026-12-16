@@ -1,4 +1,4 @@
-import type { Machine, SnapshotLike, User } from "./machine";
+import type { Machine, NoActions, SnapshotLike, SnapshotWithActions, User } from "./machine";
 
 export type StateOf<M extends Machine<any, any>> =
   M extends Machine<infer S, any> ? S["state"] : never;
@@ -32,9 +32,9 @@ function sameTuple(a: readonly unknown[], b: readonly unknown[]): boolean {
 export function combine<M1 extends Machine<any, any>, M2 extends Machine<any, any>>(
   m1: M1,
   m2: M2,
-): Machine<CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>, Record<string, never>> {
+): Machine<CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>, NoActions> {
   type Combined = CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>;
-  const actions = Object.freeze({}) as Record<string, never>;
+  const actions = Object.freeze({}) as NoActions;
   const listeners = new Set<Listener<Combined>>();
   let sources: AbortController | null = null;
   let flushScheduled = false;
@@ -47,6 +47,12 @@ export function combine<M1 extends Machine<any, any>, M2 extends Machine<any, an
       value: [first.value, second.value],
     } as unknown as Combined;
   };
+
+  const present = (snapshot: Combined): SnapshotWithActions<Combined, NoActions> =>
+    ({
+      ...snapshot,
+      actions,
+    }) as unknown as SnapshotWithActions<Combined, NoActions>;
 
   const notify = () => {
     if (flushScheduled) {
@@ -94,10 +100,7 @@ export function combine<M1 extends Machine<any, any>, M2 extends Machine<any, an
     sources = null;
   };
 
-  const attach = (
-    user: User<Combined, Record<string, never>>,
-    externalSignal?: AbortSignal,
-  ): (() => void) => {
+  const attach = (user: User<Combined, NoActions>, externalSignal?: AbortSignal): (() => void) => {
     if (externalSignal?.aborted) {
       return () => {};
     }
@@ -105,15 +108,18 @@ export function combine<M1 extends Machine<any, any>, M2 extends Machine<any, an
     const handleExternalAbort = () => controller.abort();
     externalSignal?.addEventListener("abort", handleExternalAbort, { once: true });
     const initial = read();
-    const update = user(initial, actions, controller.signal);
-    const listener: Listener<Combined> = { update, snapshot: initial };
+    const update = user(present(initial), controller.signal);
+    const listener: Listener<Combined> = {
+      update: (snapshot) => update(present(snapshot)),
+      snapshot: initial,
+    };
     listeners.add(listener);
     if (listeners.size === 1) {
       subscribe();
     }
     const latest = read();
     listener.snapshot = latest;
-    update(latest);
+    update(present(latest));
     controller.signal.addEventListener(
       "abort",
       () => {

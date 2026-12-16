@@ -1,4 +1,4 @@
-import { combine, defineMachine, type Snapshot, type User } from "nase";
+import { combine, defineMachine, type Snapshot, type SnapshotWithActions, type User } from "nase";
 import { createRenderUser, h, Mount, type VNode } from "@nase/jsx";
 
 type FetchValues = {
@@ -24,42 +24,70 @@ const fetchDefinition = defineMachine<FetchValues>()({
     state: "idle",
   },
   transitions: {
-    fetch: (_curr, url: string) => ({
-      state: "pending",
-      value: { url },
-    }),
-    succeed: (_curr, data: unknown) => ({
-      state: "success",
-      value: { data },
-    }),
-    fail: (_curr, error: unknown) => ({
-      state: "failed",
-      value: { error },
-    }),
-    reset: (_curr) => ({
-      state: "idle",
-    }),
+    idle: {
+      fetch: (_curr, url: string) => ({
+        state: "pending",
+        value: { url },
+      }),
+    },
+    pending: {
+      succeed: (_curr, data: unknown) => ({
+        state: "success",
+        value: { data },
+      }),
+      fail: (_curr, error: unknown) => ({
+        state: "failed",
+        value: { error },
+      }),
+    },
+    success: {
+      reset: () => ({
+        state: "idle",
+      }),
+    },
+    failed: {
+      reset: () => ({
+        state: "idle",
+      }),
+    },
   },
 });
 
 const themeDefinition = defineMachine<ThemeValues>()({
   initial: { state: "light" },
   transitions: {
-    toggle: (curr) => ({
-      state: curr.state === "light" ? "dark" : "light",
-    }),
+    light: {
+      toggle: () => ({
+        state: "dark",
+      }),
+    },
+    dark: {
+      toggle: () => ({
+        state: "light",
+      }),
+    },
   },
 });
 
 const langDefinition = defineMachine<LangValues>()({
   initial: { state: "js" },
   transitions: {
-    setLang: (_curr, lang) => ({
-      state: lang,
-    }),
-    toggle: (curr) => ({
-      state: curr.state === "js" ? "ts" : "js",
-    }),
+    js: {
+      setLang: (_curr, lang: "js" | "ts") => ({
+        state: lang,
+      }),
+      toggle: () => ({
+        state: "ts",
+      }),
+    },
+    ts: {
+      setLang: (_curr, lang: "js" | "ts") => ({
+        state: lang,
+      }),
+      toggle: () => ({
+        state: "js",
+      }),
+    },
   },
 });
 
@@ -77,8 +105,8 @@ const articleValue: ArticleValue = {
     },
     {
       title: "actions",
-      js: "machine.actions.increment();\nmachine.actions.increment();",
-      ts: "machine.actions.increment();\nmachine.actions.increment();",
+      js: "const state = machine.getSnapshot().state;\nmachine.actions[state].increment();\nmachine.actions[state].increment();",
+      ts: "const state = machine.getSnapshot().state;\nmachine.actions[state].increment();\nmachine.actions[state].increment();",
     },
     {
       title: "Mount",
@@ -90,7 +118,9 @@ const articleValue: ArticleValue = {
 
 const articleDefinition = defineMachine<ArticleValues>()({
   initial: { state: "ready", value: articleValue },
-  transitions: {},
+  transitions: {
+    ready: {},
+  },
 });
 
 const fetchMachine = fetchDefinition.spawn();
@@ -101,7 +131,6 @@ export const statusMachine = combine(fetchMachine, langMachine);
 
 export const userForFetch: User<Snapshot<FetchValues>, typeof fetchMachine.actions> = (
   _initial,
-  actions,
   signal,
 ) => {
   let controller: AbortController | null = null;
@@ -116,6 +145,7 @@ export const userForFetch: User<Snapshot<FetchValues>, typeof fetchMachine.actio
     if (snapshot.state !== "pending") {
       return;
     }
+    const actions = snapshot.actions;
     controller?.abort();
     controller = new AbortController();
     const current = controller;
@@ -141,7 +171,6 @@ export const userForFetch: User<Snapshot<FetchValues>, typeof fetchMachine.actio
 
 export const userForDom: User<Snapshot<ThemeValues>, typeof themeMachine.actions> = (
   _initial,
-  _actions,
   signal,
 ) => {
   const clear = () => {
@@ -170,7 +199,7 @@ function CodeBlock(props: { title: string; js: string; ts: string }): VNode {
 }
 
 function FetchPanel(
-  props: Snapshot<FetchValues> & { actions: typeof fetchMachine.actions },
+  props: SnapshotWithActions<Snapshot<FetchValues>, typeof fetchMachine.actions>,
 ): VNode {
   return (
     <section class="panel" data-panel="fetch">
@@ -179,8 +208,12 @@ function FetchPanel(
       <button
         type="button"
         data-action="fetch"
-        disabled={props.state === "pending"}
-        onClick={() => props.actions.fetch("/demo-data.json")}
+        disabled={props.state !== "idle"}
+        onClick={() => {
+          if (props.state === "idle") {
+            props.actions.fetch("/demo-data.json");
+          }
+        }}
       >
         Fetch data
       </button>
@@ -192,7 +225,12 @@ function FetchPanel(
   );
 }
 
-function StatusPanel(props: ReturnType<typeof statusMachine.getSnapshot>): VNode {
+function StatusPanel(
+  props: SnapshotWithActions<
+    ReturnType<typeof statusMachine.getSnapshot>,
+    typeof statusMachine.actions
+  >,
+): VNode {
   const fetchSnapshot = fetchMachine.getSnapshot();
   const url = fetchSnapshot.state === "pending" ? fetchSnapshot.value.url : "none";
   return (
@@ -216,14 +254,22 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
           ))}
         </div>
         <div class="controls">
-          <button type="button" data-action="theme" onClick={() => themeMachine.actions.toggle()}>
+          <button
+            type="button"
+            data-action="theme"
+            onClick={() => themeMachine.actions[themeMachine.getSnapshot().state].toggle()}
+          >
             Toggle theme
           </button>
           <Mount
             machine={themeMachine}
             render={({ state }) => <span data-theme-label>{state}</span>}
           />
-          <button type="button" data-action="lang" onClick={() => langMachine.actions.toggle()}>
+          <button
+            type="button"
+            data-action="lang"
+            onClick={() => langMachine.actions[langMachine.getSnapshot().state].toggle()}
+          >
             Toggle language
           </button>
           <Mount
@@ -240,6 +286,26 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
         </section>
         <aside class="sidebar">
           <Mount machine={fetchMachine} render={(snapshot) => <FetchPanel {...snapshot} />} />
+          <Mount
+            machine={fetchMachine}
+            render={({ state, actions }) => (
+              <section class="panel" data-panel="quick-fetch">
+                <h2>state-scoped actions</h2>
+                <p data-quick-state>{state}</p>
+                {state === "idle" ? (
+                  <button type="button" onClick={() => actions.fetch("/demo-data.json")}>
+                    Quick fetch
+                  </button>
+                ) : null}
+                {state === "pending" ? <p>Loading...</p> : null}
+                {state === "success" || state === "failed" ? (
+                  <button type="button" onClick={() => actions.reset()}>
+                    Reset
+                  </button>
+                ) : null}
+              </section>
+            )}
+          />
           <Mount machine={statusMachine} render={(snapshot) => <StatusPanel {...snapshot} />} />
         </aside>
       </main>

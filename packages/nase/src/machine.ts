@@ -15,25 +15,66 @@ export type SnapshotLike = {
   readonly value?: unknown;
 };
 
-export type TransitionFn<SnapshotType extends SnapshotLike, Args extends any[] = any[]> = (
-  curr: SnapshotType,
-  ...args: Args
-) => SnapshotType;
+export type SnapshotFor<
+  ValueByState extends Record<string, unknown>,
+  S extends keyof ValueByState & string,
+> = Extract<Snapshot<ValueByState>, { state: S }>;
+
+export type TransitionFn<
+  Curr extends SnapshotLike,
+  Next extends SnapshotLike = Curr,
+  Args extends any[] = any[],
+> = (curr: Curr, ...args: Args) => Next;
 
 export type TransitionsMap<SnapshotType extends SnapshotLike> = Record<
   string,
-  TransitionFn<SnapshotType, any[]>
+  TransitionFn<SnapshotType, SnapshotType, any[]>
 >;
 
-export type ActionsFrom<T extends TransitionsMap<any>> = {
+export type StateTransitions<
+  ValueByState extends Record<string, unknown>,
+  S extends keyof ValueByState & string,
+> = Record<string, TransitionFn<SnapshotFor<ValueByState, S>, Snapshot<ValueByState>, any[]>>;
+
+export type TransitionsByState<ValueByState extends Record<string, unknown>> = {
+  [S in keyof ValueByState & string]?: StateTransitions<ValueByState, S>;
+};
+
+export type ActionsFrom<T extends Record<string, (...args: any[]) => any>> = {
   [K in keyof T]: T[K] extends (curr: any, ...args: infer A) => any ? (...args: A) => void : never;
 };
 
+export type NoActions = Record<never, never>;
+
+export type ActionsByState<
+  ValueByState extends Record<string, unknown>,
+  T extends TransitionsByState<ValueByState>,
+> = {
+  [S in keyof ValueByState & string]: S extends keyof T
+    ? ActionsFrom<NonNullable<T[S]>>
+    : NoActions;
+};
+
+export type ActionsFor<S extends SnapshotLike, A> = S["state"] extends keyof A ? A[S["state"]] : A;
+
+export type SnapshotWithActions<S extends SnapshotLike, A> = S extends SnapshotLike
+  ? S extends { value: infer V }
+    ? {
+        readonly state: S["state"];
+        readonly value: V;
+        readonly actions: ActionsFor<S, A>;
+      }
+    : {
+        readonly state: S["state"];
+        readonly value?: S["value"];
+        readonly actions: ActionsFor<S, A>;
+      }
+  : never;
+
 export type User<SnapshotType extends SnapshotLike, A> = (
-  initial: SnapshotType,
-  actions: A,
+  initial: SnapshotWithActions<SnapshotType, A>,
   signal: AbortSignal,
-) => (snapshot: SnapshotType) => void;
+) => (snapshot: SnapshotWithActions<SnapshotType, A>) => void;
 
 export interface Machine<SnapshotType extends SnapshotLike, A> {
   readonly actions: A;
@@ -43,7 +84,7 @@ export interface Machine<SnapshotType extends SnapshotLike, A> {
 
 export interface MachineDefinition<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsMap<Snapshot<ValueByState>>,
+  T extends TransitionsByState<ValueByState>,
 > {
   initial: Snapshot<ValueByState>;
   transitions: T;
@@ -51,9 +92,9 @@ export interface MachineDefinition<
 
 export interface MachineFactory<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsMap<Snapshot<ValueByState>>,
+  T extends TransitionsByState<ValueByState>,
 > extends MachineDefinition<ValueByState, T> {
-  spawn(): Machine<Snapshot<ValueByState>, ActionsFrom<T>>;
+  spawn(): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
 }
 
 type Listener<SnapshotType extends SnapshotLike> = {
@@ -62,12 +103,24 @@ type Listener<SnapshotType extends SnapshotLike> = {
 };
 
 function createMachineInstance<
-  SnapshotType extends SnapshotLike,
-  T extends TransitionsMap<SnapshotType>,
->(definition: { initial: SnapshotType; transitions: T }): Machine<SnapshotType, ActionsFrom<T>> {
+  ValueByState extends Record<string, unknown>,
+  T extends TransitionsByState<ValueByState>,
+>(
+  definition: MachineDefinition<ValueByState, T>,
+): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>> {
+  type InstanceSnapshot = Snapshot<ValueByState>;
+  type InstanceActions = ActionsByState<ValueByState, T>;
+  type ActionMap = Partial<Record<string, Record<string, (...args: any[]) => void>>>;
+
   let current = definition.initial;
-  const listeners = new Set<Listener<SnapshotType>>();
+  const listeners = new Set<Listener<InstanceSnapshot>>();
+  const actionMap = Object.create(null) as ActionMap;
   let flushScheduled = false;
+
+  const actionsOf = (state: string): InstanceActions => {
+    actionMap[state] ??= {};
+    return actionMap[state] as unknown as InstanceActions;
+  };
 
   const notify = () => {
     if (flushScheduled) {
@@ -90,21 +143,43 @@ function createMachineInstance<
     });
   };
 
-  const actionMap: Record<string, (...args: any[]) => void> = {};
-  for (const name of Object.keys(definition.transitions)) {
-    const transition = definition.transitions[name];
-    actionMap[name] = (...args: any[]) => {
-      const prev = current;
-      const next = transition(prev, ...args);
-      current = next;
-      if (!Object.is(prev.state, next.state) || !Object.is(prev.value, next.value)) {
-        notify();
-      }
-    };
+  for (const state of Object.keys(definition.transitions)) {
+    const transitions = definition.transitions[state as keyof ValueByState & string] as
+      | Record<string, TransitionFn<InstanceSnapshot, InstanceSnapshot, any[]>>
+      | undefined;
+    const stateActions: Record<string, (...args: any[]) => void> = {};
+    const transitionMap = transitions ?? {};
+    for (const name of Object.keys(transitionMap)) {
+      const transition = transitionMap[name];
+      stateActions[name] = (...args: any[]) => {
+        if (current.state !== state) {
+          return;
+        }
+        const prev = current;
+        const next = transition(prev, ...args);
+        current = next;
+        actionsOf(next.state);
+        if (!Object.is(prev.state, next.state) || !Object.is(prev.value, next.value)) {
+          notify();
+        }
+      };
+    }
+    actionMap[state] = stateActions;
   }
+  actionsOf(definition.initial.state);
+
+  const present = (
+    snapshot: InstanceSnapshot,
+  ): SnapshotWithActions<InstanceSnapshot, InstanceActions> => {
+    const state = snapshot.state;
+    const actions = actionsOf(state);
+    return (
+      "value" in snapshot ? { state, value: snapshot.value, actions } : { state, actions }
+    ) as SnapshotWithActions<InstanceSnapshot, InstanceActions>;
+  };
 
   const attach = (
-    user: User<SnapshotType, ActionsFrom<T>>,
+    user: User<InstanceSnapshot, InstanceActions>,
     externalSignal?: AbortSignal,
   ): (() => void) => {
     if (externalSignal?.aborted) {
@@ -113,9 +188,12 @@ function createMachineInstance<
     const controller = new AbortController();
     const handleExternalAbort = () => controller.abort();
     externalSignal?.addEventListener("abort", handleExternalAbort, { once: true });
-    const update = user(current, actionMap as ActionsFrom<T>, controller.signal);
-    const listener: Listener<SnapshotType> = { update, snapshot: current };
-    update(current);
+    const update = user(present(current), controller.signal);
+    const listener: Listener<InstanceSnapshot> = {
+      update: (snapshot) => update(present(snapshot)),
+      snapshot: current,
+    };
+    update(present(current));
     listeners.add(listener);
     controller.signal.addEventListener(
       "abort",
@@ -129,7 +207,7 @@ function createMachineInstance<
   };
 
   return {
-    actions: actionMap as ActionsFrom<T>,
+    actions: actionMap as InstanceActions,
     getSnapshot: () => current,
     attach,
   };
@@ -137,10 +215,10 @@ function createMachineInstance<
 
 export function defineMachine<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsMap<Snapshot<ValueByState>>,
+  T extends TransitionsByState<ValueByState>,
 >(definition: MachineDefinition<ValueByState, T>): MachineFactory<ValueByState, T>;
 export function defineMachine<ValueByState extends Record<string, unknown>>(): <
-  T extends TransitionsMap<Snapshot<ValueByState>>,
+  T extends TransitionsByState<ValueByState>,
 >(
   definition: MachineDefinition<ValueByState, T>,
 ) => MachineFactory<ValueByState, T>;
@@ -162,7 +240,9 @@ export function defineMachine(
 
 export function createMachine<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsMap<Snapshot<ValueByState>>,
->(definition: MachineDefinition<ValueByState, T>): Machine<Snapshot<ValueByState>, ActionsFrom<T>> {
+  T extends TransitionsByState<ValueByState>,
+>(
+  definition: MachineDefinition<ValueByState, T>,
+): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>> {
   return defineMachine(definition).spawn();
 }

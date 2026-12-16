@@ -17,41 +17,71 @@ Reactの `useState` / `useEffect` / `useContext` がもたらす複雑さ（レ�
 ### 2.1 型定義（TypeScript）
 
 ```ts
-export type Snapshot<S extends string, V> = {
-  readonly state: S;
-  readonly value: V;
-};
+export type Snapshot<ValueByState extends Record<string, unknown>> = {
+  [S in keyof ValueByState & string]: ValueByState[S] extends void
+    ? { readonly state: S; readonly value?: ValueByState[S] }
+    : { readonly state: S; readonly value: ValueByState[S] };
+}[keyof ValueByState & string];
 
-// Transition関数は現在のスナップショットと任意の引数を受け取り、次のスナップショットを返す純粋関数
-export type TransitionFn<S extends string, V, Args extends any[] = any[]> = (
-  curr: Snapshot<S, V>,
-  ...args: Args
-) => Snapshot<S, V>;
+export type SnapshotFor<
+  ValueByState extends Record<string, unknown>,
+  S extends keyof ValueByState & string
+> = Extract<Snapshot<ValueByState>, { state: S }>;
 
-export type TransitionsMap<S extends string, V> = Record<
+// state S のときだけ呼べるtransition。curr はそのstateのsnapshotに絞られる
+export type StateTransitions<
+  ValueByState extends Record<string, unknown>,
+  S extends keyof ValueByState & string
+> = Record<
   string,
-  TransitionFn<S, V, any[]>
+  (curr: SnapshotFor<ValueByState, S>, ...args: any[]) => Snapshot<ValueByState>
 >;
 
-// MachineがUserに公開するアクション群の型（currを除いた引数で呼べる）
-export type ActionsFrom<T extends TransitionsMap<any, any>> = {
+export type TransitionsByState<ValueByState extends Record<string, unknown>> = {
+  [S in keyof ValueByState & string]?: StateTransitions<ValueByState, S>;
+};
+
+export type ActionsFrom<T extends Record<string, (...args: any[]) => any>> = {
   [K in keyof T]: T[K] extends (curr: any, ...args: infer A) => any
     ? (...args: A) => void
     : never;
 };
 
-// User: Setupフェーズで初期化を行い、Updateフェーズのコールバックを返す
-export type User<S extends string, V, A> = (
-  initialState: S,
-  initialValue: V,
-  actions: A,
-  signal: AbortSignal
-) => (state: S, value: V) => void;
+export type NoActions = Record<never, never>;
 
-export interface Machine<S extends string, V, A> {
+export type ActionsByState<
+  ValueByState extends Record<string, unknown>,
+  T extends TransitionsByState<ValueByState>
+> = {
+  [S in keyof ValueByState & string]: S extends keyof T
+    ? ActionsFrom<NonNullable<T[S]>>
+    : NoActions;
+};
+
+export type ActionsFor<S extends SnapshotLike, A> =
+  S["state"] extends keyof A ? A[S["state"]] : A;
+
+// Mount/User が受け取る { state, value, actions } の判別union
+export type SnapshotWithActions<S extends SnapshotLike, A> = S extends SnapshotLike
+  ? S extends { value: infer V }
+    ? { readonly state: S["state"]; readonly value: V; readonly actions: ActionsFor<S, A> }
+    : {
+        readonly state: S["state"];
+        readonly value?: S["value"];
+        readonly actions: ActionsFor<S, A>;
+      }
+  : never;
+
+// User: Setupフェーズで初期化を行い、Updateフェーズのコールバックを返す
+export type User<SnapshotType extends SnapshotLike, A> = (
+  initial: SnapshotWithActions<SnapshotType, A>,
+  signal: AbortSignal
+) => (snapshot: SnapshotWithActions<SnapshotType, A>) => void;
+
+export interface Machine<SnapshotType extends SnapshotLike, A> {
   readonly actions: A;
-  getSnapshot(): Snapshot<S, V>;
-  attach(user: User<S, V, A>, signal?: AbortSignal): () => void;
+  getSnapshot(): SnapshotType;
+  attach(user: User<SnapshotType, A>, signal?: AbortSignal): () => void;
 }
 ```
 
@@ -61,11 +91,10 @@ export interface Machine<S extends string, V, A> {
 
 ```ts
 export interface MachineDefinition<
-  S extends string,
-  V,
-  T extends TransitionsMap<S, V>
+  ValueByState extends Record<string, unknown>,
+  T extends TransitionsByState<ValueByState>
 > {
-  initial: Snapshot<S, V>;
+  initial: Snapshot<ValueByState>;
   transitions: T;
 }
 ```
@@ -74,12 +103,12 @@ export interface MachineDefinition<
 1. **初期化**: `spawn()` 呼び出し時、内部に `current = definition.initial` と `listeners = new Set()` を保持する。
 2. **`attach(user, externalSignal?)`**:
    - 内部用の `AbortController` を作成する。`externalSignal` が渡された場合は連動してabortするようにする（既にabort済みなら即座にno-opの解除関数を返す）。
-   - `user(current.state, current.value, actions, controller.signal)` を1回だけ呼び出し、`onUpdate` コールバックを受け取る。
-   - **初回自動呼び出し**: 受け取った `onUpdate` を現在の `(current.state, current.value)` で即座に1回実行する。
+   - `user({ ...current, actions: actionsByState[current.state] }, controller.signal)` を1回だけ呼び出し、`onUpdate` コールバックを受け取る。`actions` は現在のstateに対応するものだけが渡される。
+   - **初回自動呼び出し**: 受け取った `onUpdate` を現在の `{ state, value, actions }` で即座に1回実行する。
    - `listeners` に `onUpdate` を登録する。
    - `controller.signal` の `abort` イベント、または返却された解除関数 `detach()` が呼ばれたら `listeners` から削除し、`controller.abort()` を実行する。
 3. **`actions` の実行とバッチ通知（Glitch防止）**:
-   - `actions.foo(...args)` が呼ばれると、`const next = transitions.foo(current, ...args)` を同期実行し、`current` を更新する。
+   - `actions[state].foo(...args)` が呼ばれると、`const next = transitions[state].foo(current, ...args)` を同期実行し、`current` を更新する。transitionは定義されたstateからのみ実行され、現在のstateが異なる場合はno-opになる。
    - `Object.is(prev.state, next.state) && Object.is(prev.value, next.value)` の場合は通知をスキップする（ガードで弾かれた場合など）。
    - リスナーへの通知は `queueMicrotask` でマイクロタスク単位にバッチ化し、1回の同期的な連続更新（複数Machineの連鎖など）でリスナーが中途半端な状態で複数回発火するのを防ぐ。
 
@@ -95,12 +124,11 @@ Machine Aの遷移に応じてMachine Bを動かしたい場合は、Machine A�
 
 ```ts
 function combine<
-  M1 extends Machine<any, any, any>,
-  M2 extends Machine<any, any, any>
+  M1 extends Machine<any, any>,
+  M2 extends Machine<any, any>
 >(m1: M1, m2: M2): Machine<
-  readonly [StateOf<M1>, StateOf<M2>],
-  readonly [ValueOf<M1>, ValueOf<M2>],
-  Record<string, never> // 読み取り専用のためactionsは空
+  CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>,
+  NoActions // 読み取り専用のためactionsは空
 >
 ```
 - 内部で `m1` と `m2` に軽量な `User` を `attach` し、いずれかが更新されたら自身の `listeners` に `[s1, s2]`, `[v1, v2]` を通知する。
@@ -143,11 +171,11 @@ export interface LifecycleProps {
 
 ```ts
 // ルートマウント用ヘルパー
-export function createRenderUser<S extends string, V, A>(
+export function createRenderUser<SnapshotType extends SnapshotLike, A>(
   container: HTMLElement,
-  Component: (props: { state: S; value: V; actions: A }) => VNode
-): User<S, V, A> {
-  return (_initState, _initValue, actions, signal) => {
+  Component: (props: SnapshotWithActions<SnapshotType, A>) => VNode
+): User<SnapshotType, A> {
+  return (_initial, signal) => {
     let prevVNode: VNode | null = null;
 
     signal.addEventListener('abort', () => {
@@ -157,8 +185,8 @@ export function createRenderUser<S extends string, V, A>(
       }
     });
 
-    return (state, value) => {
-      const nextVNode = Component({ state, value, actions });
+    return (snapshot) => {
+      const nextVNode = Component(snapshot);
       if (!prevVNode) {
         mount(nextVNode, container);
       } else {
@@ -172,9 +200,9 @@ export function createRenderUser<S extends string, V, A>(
 
 `<Mount>` コンポーネントは `onMount` を使って実装する：
 ```tsx
-export function Mount<S extends string, V, A>(props: {
-  machine: Machine<S, V, A>;
-  render: (snapshot: { state: S; value: V; actions: A }) => VNode;
+export function Mount<SnapshotType extends SnapshotLike, A>(props: {
+  machine: Machine<SnapshotType, A>;
+  render: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
 }): VNode {
   return h('div', {
     style: 'display: contents',
@@ -195,16 +223,16 @@ export function Mount<S extends string, V, A>(props: {
 
 1. **`fetchMachine`（非同期データ取得）**
    - States: `idle` | `pending` | `success` | `failed`
-   - Transitions: `fetch(url)`, `succeed(data)`, `fail(error)`
+   - Transitions: `idle.fetch(url)`, `pending.succeed(data)`, `pending.fail(error)`, `success.reset()`, `failed.reset()`
    - `userForFetch`: `pending` に遷移したタイミングで `fetch()` を実行。前回の通信が進行中であれば `AbortController` でキャンセルし、結果を `actions.succeed` / `actions.fail` に流す。
 2. **`themeMachine`（生DOM操作 `userForDom` の例）**
    - States: `light` | `dark`
-   - Transitions: `toggle()`
+   - Transitions: `light.toggle()`, `dark.toggle()`
    - `userForDom`: JSXを使わず、`document.documentElement.dataset.theme = state` を直接書き換える。
 3. **`langMachine`（JSX内の `<Mount>` の例）**
    - States: `js` | `ts`
-   - Transitions: `setLang(lang)`
-   - 記事ページを描画する `userForRender` の内部に `<Mount machine={langMachine} ... />` を配置し、親の再描画なしにコードブロックの表示言語が一斉に切り替わることを確認する。
+   - Transitions: `js.setLang(lang)`, `js.toggle()`, `ts.setLang(lang)`, `ts.toggle()`
+   - 記事ページを描画する `userForRender` の内部に `<Mount machine={langMachine} ... />` を配置し、親の再描画なしにコードブロックの表示言語が一斉に切り替わることを確認する。`Mount` の `render` は `{ state, value, actions }` を受け取り、`state` の分岐に応じて `actions` がそのstateのものだけに絞り込まれる。
 
 ---
 
@@ -238,5 +266,6 @@ examples/
 
 ### 受け入れ基準
 - `actions` 呼び出し時の引数型・`state` と `value` の対応関係が完全に型推論されること。
+- transitionは定義されたstateからのみ呼び出せ、`Mount` / `User` に渡る `actions` は現在の `state` に応じて型・実行時の両方で制限されること。
 - `AbortSignal` の発火時に `User` の購読解除とDOMのクリーンアップが漏れなく実行されること。
 - `packages/nase` は JSX/VDOM に依存せず、`packages/jsx` を追加した場合だけ JSX が有効になること。
