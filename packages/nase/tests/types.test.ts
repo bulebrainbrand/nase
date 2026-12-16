@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import { combine } from "../src/combine";
-import { defineMachine, type Snapshot } from "../src/machine";
+import { defineMachine, type NoActions, type Snapshot } from "../src/machine";
 
 describe("types", () => {
   it("infers action arguments and snapshots from a state value map", () => {
@@ -8,25 +8,34 @@ describe("types", () => {
     const definition = defineMachine<Values>()({
       initial: { state: "idle", value: 0 },
       transitions: {
-        add: (curr, amount: number): Snapshot<Values> => ({
-          state: curr.state,
-          value: curr.value + amount,
-        }),
-        ready: (curr): Snapshot<Values> => ({ state: "ready", value: curr.value }),
+        idle: {
+          add: (curr, amount: number): Snapshot<Values> => ({
+            state: curr.state,
+            value: curr.value + amount,
+          }),
+          ready: (curr): Snapshot<Values> => ({ state: "ready", value: curr.value }),
+        },
+        ready: {
+          add: (curr, amount: number): Snapshot<Values> => ({
+            state: curr.state,
+            value: curr.value + amount,
+          }),
+        },
       },
     });
     const machine = definition.spawn();
 
     expectTypeOf(machine.getSnapshot()).toEqualTypeOf<Snapshot<Values>>();
-    expectTypeOf(machine.actions.add).parameter(0).toEqualTypeOf<number>();
-    expectTypeOf(machine.actions.add).returns.toEqualTypeOf<void>();
+    expectTypeOf(machine.actions.idle.add).parameter(0).toEqualTypeOf<number>();
+    expectTypeOf(machine.actions.idle.add).returns.toEqualTypeOf<void>();
+    expectTypeOf(machine.actions.ready.add).parameter(0).toEqualTypeOf<number>();
 
-    machine.actions.add(2);
+    machine.actions.idle.add(2);
 
     expect(machine.getSnapshot().value).toBe(2);
   });
 
-  it("narrows the value from the state in transition and user snapshots", () => {
+  it("narrows the value and actions from the state in transitions and users", () => {
     type Data = { title: string };
     type Values = {
       idle: null;
@@ -37,31 +46,52 @@ describe("types", () => {
     const definition = defineMachine<Values>()({
       initial: { state: "idle", value: null },
       transitions: {
-        fetch: (_curr, url: string): Snapshot<Values> => ({
-          state: "pending",
-          value: { url },
-        }),
-        succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
-        fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
-        retry: (curr): Snapshot<Values> =>
-          curr.state === "pending" ? { state: "pending", value: { url: curr.value.url } } : curr,
+        idle: {
+          fetch: (curr, url: string): Snapshot<Values> => {
+            expectTypeOf(curr.state).toEqualTypeOf<"idle">();
+            expectTypeOf(curr.value).toEqualTypeOf<null>();
+            return { state: "pending", value: { url } };
+          },
+        },
+        pending: {
+          succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
+          fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
+          retry: (curr): Snapshot<Values> => {
+            expectTypeOf(curr.state).toEqualTypeOf<"pending">();
+            expectTypeOf(curr.value).toEqualTypeOf<{ url: string }>();
+            return { state: "pending", value: { url: curr.value.url } };
+          },
+        },
       },
     });
     const machine = definition.spawn();
 
-    machine.attach((initial, actions) => {
-      expect(initial.value).toBeNull();
-      actions.fetch("/article");
+    machine.attach((initial) => {
+      if (initial.state === "idle") {
+        expectTypeOf(initial.value).toEqualTypeOf<null>();
+        expectTypeOf(initial.actions).toEqualTypeOf<{ fetch: (url: string) => void }>();
+        initial.actions.fetch("/article");
+      }
       return (snapshot) => {
         if (snapshot.state === "pending") {
           expectTypeOf(snapshot.value).toEqualTypeOf<{ url: string }>();
+          expectTypeOf(snapshot.actions).toEqualTypeOf<{
+            succeed: (data: Data) => void;
+            fail: (error: Error) => void;
+            retry: () => void;
+          }>();
         }
         if (snapshot.state === "success") {
           expectTypeOf(snapshot.value).toEqualTypeOf<Data>();
+          expectTypeOf(snapshot.actions).toEqualTypeOf<NoActions>();
         }
       };
     });
 
+    expectTypeOf(machine.actions.idle).toEqualTypeOf<{ fetch: (url: string) => void }>();
+    expectTypeOf(machine.actions.success).toEqualTypeOf<NoActions>();
+    expectTypeOf(machine.actions.idle.fetch).parameter(0).toEqualTypeOf<string>();
+    expectTypeOf(machine.actions.pending.succeed).parameter(0).toEqualTypeOf<Data>();
     expectTypeOf(machine.getSnapshot()).toEqualTypeOf<Snapshot<Values>>();
   });
 
@@ -71,13 +101,17 @@ describe("types", () => {
     const first = defineMachine<FirstValues>()({
       initial: { state: "empty", value: null },
       transitions: {
-        fill: (): Snapshot<FirstValues> => ({ state: "full", value: 1 }),
+        empty: {
+          fill: (): Snapshot<FirstValues> => ({ state: "full", value: 1 }),
+        },
       },
     }).spawn();
     const second = defineMachine<SecondValues>()({
       initial: { state: "waiting", value: null },
       transitions: {
-        load: (): Snapshot<SecondValues> => ({ state: "loaded", value: "one" }),
+        waiting: {
+          load: (): Snapshot<SecondValues> => ({ state: "loaded", value: "one" }),
+        },
       },
     }).spawn();
     const combined = combine(first, second);
@@ -89,6 +123,6 @@ describe("types", () => {
       | { readonly state: readonly ["full", "waiting"]; readonly value: readonly [number, null] }
       | { readonly state: readonly ["full", "loaded"]; readonly value: readonly [number, string] }
     >();
-    expectTypeOf(combined.actions).toEqualTypeOf<Record<string, never>>();
+    expectTypeOf(combined.actions).toEqualTypeOf<NoActions>();
   });
 });

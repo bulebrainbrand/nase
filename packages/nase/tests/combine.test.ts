@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { combine } from "../src/combine";
-import { defineMachine, type Machine, type Snapshot, type User } from "../src/machine";
+import {
+  defineMachine,
+  type Machine,
+  type NoActions,
+  type Snapshot,
+  type SnapshotWithActions,
+  type User,
+} from "../src/machine";
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
@@ -10,39 +17,57 @@ type SecondValues = { x: string; y: string };
 const firstDefinition = defineMachine<FirstValues>()({
   initial: { state: "a", value: 1 },
   transitions: {
-    next: (curr): Snapshot<FirstValues> => ({
-      state: curr.state === "a" ? "b" : "a",
-      value: curr.value + 1,
-    }),
+    a: {
+      next: (curr): Snapshot<FirstValues> => ({
+        state: "b",
+        value: curr.value + 1,
+      }),
+    },
+    b: {
+      next: (curr): Snapshot<FirstValues> => ({
+        state: "a",
+        value: curr.value + 1,
+      }),
+    },
   },
 });
 
 const secondDefinition = defineMachine<SecondValues>()({
   initial: { state: "x", value: "one" },
   transitions: {
-    next: (curr): Snapshot<SecondValues> => ({
-      state: curr.state === "x" ? "y" : "x",
-      value: `${curr.value}!`,
-    }),
+    x: {
+      next: (curr): Snapshot<SecondValues> => ({
+        state: "y",
+        value: `${curr.value}!`,
+      }),
+    },
+    y: {
+      next: (curr): Snapshot<SecondValues> => ({
+        state: "x",
+        value: `${curr.value}!`,
+      }),
+    },
   },
 });
 
 function createSource<S extends string, V>(initial: { state: S; value: V }) {
+  type SourceSnapshot = { state: S; value: V };
+  type SourceView = SnapshotWithActions<SourceSnapshot, NoActions>;
   let current = initial;
-  const listeners = new Set<(snapshot: { state: S; value: V }) => void>();
-  const attach = vi.fn(
-    (user: User<{ state: S; value: V }, Record<string, never>>, signal?: AbortSignal) => {
-      const update = user(current, {}, new AbortController().signal);
-      update(current);
-      listeners.add(update);
-      const detach = () => {
-        listeners.delete(update);
-      };
-      signal?.addEventListener("abort", detach, { once: true });
-      return detach;
-    },
-  );
-  const machine: Machine<{ state: S; value: V }, Record<string, never>> = {
+  const listeners = new Set<(snapshot: SourceView) => void>();
+  const view = (snapshot: SourceSnapshot): SourceView =>
+    ({ ...snapshot, actions: {} }) as unknown as SourceView;
+  const attach = vi.fn((user: User<SourceSnapshot, NoActions>, signal?: AbortSignal) => {
+    const update = user(view(current), new AbortController().signal);
+    update(view(current));
+    listeners.add(update);
+    const detach = () => {
+      listeners.delete(update);
+    };
+    signal?.addEventListener("abort", detach, { once: true });
+    return detach;
+  });
+  const machine: Machine<SourceSnapshot, NoActions> = {
     actions: {},
     getSnapshot: () => current,
     attach,
@@ -53,7 +78,7 @@ function createSource<S extends string, V>(initial: { state: S; value: V }) {
     emit(state: S, value: V) {
       current = { state, value };
       for (const listener of Array.from(listeners)) {
-        listener(current);
+        listener(view(current));
       }
     },
     listenerCount: () => listeners.size,
@@ -72,14 +97,18 @@ describe("combine", () => {
       value: [1, "one"],
     });
 
-    const detach = combined.attach((_initial, actions, signal) => {
-      expect(actions).toEqual({});
+    const detach = combined.attach((initial, signal) => {
+      expect(initial.actions).toEqual({});
       expect(signal).toBeInstanceOf(AbortSignal);
       return updates;
     });
 
     expect(updates).toHaveBeenCalledTimes(1);
-    expect(updates).toHaveBeenLastCalledWith({ state: ["a", "x"], value: [1, "one"] });
+    expect(updates).toHaveBeenLastCalledWith({
+      state: ["a", "x"],
+      value: [1, "one"],
+      actions: combined.actions,
+    });
 
     detach();
   });
@@ -93,15 +122,19 @@ describe("combine", () => {
     const detach = combined.attach(() => updates);
     updates.mockClear();
 
-    first.actions.next();
-    second.actions.next();
+    first.actions.a.next();
+    second.actions.x.next();
 
     expect(updates).not.toHaveBeenCalled();
 
     await flush();
 
     expect(updates).toHaveBeenCalledTimes(1);
-    expect(updates).toHaveBeenLastCalledWith({ state: ["b", "y"], value: [2, "one!"] });
+    expect(updates).toHaveBeenLastCalledWith({
+      state: ["b", "y"],
+      value: [2, "one!"],
+      actions: combined.actions,
+    });
 
     detach();
   });
@@ -127,8 +160,8 @@ describe("combine", () => {
     const second = secondDefinition.spawn();
     const combined = combine(first, second);
 
-    first.actions.next();
-    second.actions.next();
+    first.actions.a.next();
+    second.actions.x.next();
 
     expect(combined.getSnapshot()).toEqual({
       state: ["b", "y"],
@@ -183,7 +216,7 @@ describe("combine", () => {
     const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
     let addInternalListener: ReturnType<typeof vi.spyOn>;
 
-    const detach = combined.attach((_initial, _actions, signal) => {
+    const detach = combined.attach((_initial, signal) => {
       addInternalListener = vi.spyOn(signal, "addEventListener");
       return updates;
     }, external.signal);
@@ -241,7 +274,11 @@ describe("combine", () => {
     await flush();
 
     expect(updates).toHaveBeenCalledTimes(1);
-    expect(updates).toHaveBeenLastCalledWith({ state: ["b", "y"], value: [2, "three"] });
+    expect(updates).toHaveBeenLastCalledWith({
+      state: ["b", "y"],
+      value: [2, "three"],
+      actions: combined.actions,
+    });
 
     detach();
   });
@@ -257,13 +294,21 @@ describe("combine", () => {
     first.emit("b", 1);
     await flush();
     expect(updates).toHaveBeenCalledTimes(1);
-    expect(updates).toHaveBeenLastCalledWith({ state: ["b", "b"], value: [1, "two"] });
+    expect(updates).toHaveBeenLastCalledWith({
+      state: ["b", "b"],
+      value: [1, "two"],
+      actions: combined.actions,
+    });
 
     updates.mockClear();
     second.emit("b", "changed");
     await flush();
     expect(updates).toHaveBeenCalledTimes(1);
-    expect(updates).toHaveBeenLastCalledWith({ state: ["b", "b"], value: [1, "changed"] });
+    expect(updates).toHaveBeenLastCalledWith({
+      state: ["b", "b"],
+      value: [1, "changed"],
+      actions: combined.actions,
+    });
 
     detach();
   });

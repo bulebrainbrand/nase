@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { defineMachine, type Snapshot } from "nase";
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
+import { defineMachine, type Snapshot, type SnapshotWithActions } from "nase";
 import { createRenderUser, Mount } from "../src/renderUser";
 import { h, mount, patch, unmount, type VNode } from "../src/vdom";
 
@@ -10,16 +10,27 @@ type Values = { idle: number; active: number };
 const definition = defineMachine<Values>()({
   initial: { state: "idle", value: 0 },
   transitions: {
-    activate: (curr): Snapshot<Values> => ({
-      state: "active",
-      value: curr.value,
-    }),
-    setValue: (curr, value: number): Snapshot<Values> => ({
-      state: curr.state,
-      value,
-    }),
+    idle: {
+      activate: (curr): Snapshot<Values> => ({
+        state: "active",
+        value: curr.value,
+      }),
+      setValue: (curr, value: number): Snapshot<Values> => ({
+        state: curr.state,
+        value,
+      }),
+    },
+    active: {
+      setValue: (curr, value: number): Snapshot<Values> => ({
+        state: curr.state,
+        value,
+      }),
+    },
   },
 });
+
+type Actions = ReturnType<typeof definition.spawn>["actions"];
+type View = SnapshotWithActions<Snapshot<Values>, Actions>;
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -41,8 +52,8 @@ describe("createRenderUser", () => {
 
     expect(container.textContent).toBe("idle:0");
 
-    machine.actions.activate();
-    machine.actions.setValue(2);
+    machine.actions.idle.activate();
+    machine.actions.active.setValue(2);
     await flush();
 
     expect(container.textContent).toBe("active:2");
@@ -60,13 +71,16 @@ describe("createRenderUser", () => {
       h("div", null, "content"),
     );
     const controller = new AbortController();
-    const update = user({ state: "idle", value: 0 }, machine.actions, controller.signal);
+    const update = user(
+      { state: "idle", value: 0, actions: machine.actions.idle },
+      controller.signal,
+    );
 
     controller.abort();
 
     expect(container.childNodes.length).toBe(0);
 
-    update({ state: "idle", value: 0 });
+    update({ state: "idle", value: 0, actions: machine.actions.idle });
     expect(container.textContent).toBe("content");
   });
 });
@@ -81,8 +95,7 @@ describe("Mount", () => {
       null,
       h(Mount, {
         machine,
-        render: ({ state, value }: Snapshot<Values> & { actions: typeof machine.actions }) =>
-          h("p", { "data-mounted": state }, `${state}:${value}`),
+        render: ({ state, value }: View) => h("p", { "data-mounted": state }, `${state}:${value}`),
       }),
     );
 
@@ -90,7 +103,7 @@ describe("Mount", () => {
 
     expect(container.querySelector("[data-mounted]")?.textContent).toBe("idle:0");
 
-    machine.actions.activate();
+    machine.actions.idle.activate();
     await flush();
 
     expect(container.querySelector("[data-mounted]")?.textContent).toBe("active:0");
@@ -103,7 +116,10 @@ describe("Mount", () => {
     const attach = vi.spyOn(machine, "attach");
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const render = ({ state, value }: Snapshot<Values> & { actions: typeof machine.actions }) =>
+    const render = ({
+      state,
+      value,
+    }: SnapshotWithActions<Snapshot<Values>, typeof machine.actions>) =>
       h("p", { "data-mounted": state }, `${state}:${value}`);
     const prev = h("main", null, h(Mount, { machine, render }), h("span", null, "sibling"));
     mount(prev, container);
@@ -116,7 +132,7 @@ describe("Mount", () => {
     expect(attach).toHaveBeenCalledTimes(1);
     expect(container.querySelectorAll("[data-mounted]").length).toBe(1);
 
-    machine.actions.setValue(5);
+    machine.actions.idle.setValue(5);
     await flush();
 
     expect(container.querySelector("[data-mounted]")?.textContent).toBe("idle:5");
@@ -133,8 +149,7 @@ describe("Mount", () => {
       null,
       h(Mount, {
         machine,
-        render: ({ state }: Snapshot<Values> & { actions: typeof machine.actions }) =>
-          h("p", { "data-mounted": state }, state),
+        render: ({ state }: View) => h("p", { "data-mounted": state }, state),
       }),
     );
     mount(app, container);
@@ -145,10 +160,66 @@ describe("Mount", () => {
 
     expect(container.querySelector("[data-mounted]")).toBeNull();
 
-    machine.actions.activate();
+    machine.actions.idle.activate();
     await flush();
 
     expect(container.querySelector("[data-mounted]")).toBeNull();
+  });
+
+  it("passes only the actions of the current state to render", async () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const seen: string[] = [];
+    const app = h(
+      "main",
+      null,
+      h(Mount, {
+        machine,
+        render: ({ state, actions }: View) => {
+          seen.push(`${state}:${Object.keys(actions).sort().join(",")}`);
+          return h("p", null, state);
+        },
+      }),
+    );
+    mount(app, container);
+
+    machine.actions.idle.activate();
+    await flush();
+
+    expect(seen).toEqual(["idle:activate,setValue", "active:setValue"]);
+
+    unmount(app);
+  });
+
+  it("narrows actions by the state type in render", () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const app = h(
+      "main",
+      null,
+      Mount({
+        machine,
+        render: ({ state, actions }) => {
+          if (state === "idle") {
+            expectTypeOf(actions).toEqualTypeOf<{
+              activate: () => void;
+              setValue: (value: number) => void;
+            }>();
+          } else {
+            expectTypeOf(actions).toEqualTypeOf<{
+              setValue: (value: number) => void;
+            }>();
+          }
+          return h("p", null, state);
+        },
+      }),
+    );
+
+    mount(app, container);
+    expect(container.textContent).toBe("idle");
+    unmount(app);
   });
 });
 

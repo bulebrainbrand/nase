@@ -1,11 +1,11 @@
-import type { Machine, SnapshotLike, User } from "nase";
+import type { Machine, SnapshotLike, SnapshotWithActions, User } from "nase";
 import { h, mount, patch, unmount, type VNode } from "./vdom";
 
 export function createRenderUser<SnapshotType extends SnapshotLike, A>(
   container: HTMLElement,
-  Component: (props: SnapshotType & { actions: A }) => VNode,
+  Component: (props: SnapshotWithActions<SnapshotType, A>) => VNode,
 ): User<SnapshotType, A> {
-  return (_initial, actions, signal) => {
+  return (_initial, signal) => {
     let prevVNode: VNode | null = null;
     signal.addEventListener("abort", () => {
       if (prevVNode) {
@@ -14,7 +14,7 @@ export function createRenderUser<SnapshotType extends SnapshotLike, A>(
       }
     });
     return (snapshot) => {
-      const nextVNode = Component({ ...snapshot, actions });
+      const nextVNode = Component(snapshot);
       if (!prevVNode) {
         mount(nextVNode, container);
       } else {
@@ -25,14 +25,14 @@ export function createRenderUser<SnapshotType extends SnapshotLike, A>(
   };
 }
 
-export function Mount<M extends Machine<any, any>>(props: {
-  machine: M;
-  render: (snapshot: ReturnType<M["getSnapshot"]> & { actions: M["actions"] }) => VNode;
+export function Mount<SnapshotType extends SnapshotLike, A>(props: {
+  machine: Machine<SnapshotType, A>;
+  render: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
 }): VNode {
   return h("div", {
     style: "display: contents",
     onMount: (el: HTMLElement, signal: AbortSignal) => {
-      const user = createRenderUser<ReturnType<M["getSnapshot"]>, M["actions"]>(el, props.render);
+      const user = createRenderUser<SnapshotType, A>(el, props.render);
       props.machine.attach(user, signal);
     },
   });
