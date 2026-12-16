@@ -114,8 +114,13 @@ function createMachineInstance<
 
   let current = definition.initial;
   const listeners = new Set<Listener<InstanceSnapshot>>();
-  const actionMap: ActionMap = {};
+  const actionMap = Object.create(null) as ActionMap;
   let flushScheduled = false;
+
+  const actionsOf = (state: string): InstanceActions => {
+    actionMap[state] ??= {};
+    return actionMap[state] as unknown as InstanceActions;
+  };
 
   const notify = () => {
     if (flushScheduled) {
@@ -139,13 +144,13 @@ function createMachineInstance<
   };
 
   for (const state of Object.keys(definition.transitions)) {
-    const transitions = definition.transitions[state as keyof ValueByState & string] as Record<
-      string,
-      TransitionFn<InstanceSnapshot, InstanceSnapshot, any[]>
-    >;
+    const transitions = definition.transitions[state as keyof ValueByState & string] as
+      | Record<string, TransitionFn<InstanceSnapshot, InstanceSnapshot, any[]>>
+      | undefined;
     const stateActions: Record<string, (...args: any[]) => void> = {};
-    for (const name of Object.keys(transitions)) {
-      const transition = transitions[name];
+    const transitionMap = transitions ?? {};
+    for (const name of Object.keys(transitionMap)) {
+      const transition = transitionMap[name];
       stateActions[name] = (...args: any[]) => {
         if (current.state !== state) {
           return;
@@ -153,6 +158,7 @@ function createMachineInstance<
         const prev = current;
         const next = transition(prev, ...args);
         current = next;
+        actionsOf(next.state);
         if (!Object.is(prev.state, next.state) || !Object.is(prev.value, next.value)) {
           notify();
         }
@@ -160,21 +166,17 @@ function createMachineInstance<
     }
     actionMap[state] = stateActions;
   }
-  actionMap[definition.initial.state] ??= {};
-
-  const actionsOf = (snapshot: InstanceSnapshot): InstanceActions => {
-    const state = String(snapshot.state);
-    actionMap[state] ??= {};
-    return actionMap[state] as unknown as InstanceActions;
-  };
+  actionsOf(definition.initial.state);
 
   const present = (
     snapshot: InstanceSnapshot,
-  ): SnapshotWithActions<InstanceSnapshot, InstanceActions> =>
-    ({
-      ...snapshot,
-      actions: actionsOf(snapshot),
-    }) as SnapshotWithActions<InstanceSnapshot, InstanceActions>;
+  ): SnapshotWithActions<InstanceSnapshot, InstanceActions> => {
+    const state = snapshot.state;
+    const actions = actionsOf(state);
+    return (
+      "value" in snapshot ? { state, value: snapshot.value, actions } : { state, actions }
+    ) as SnapshotWithActions<InstanceSnapshot, InstanceActions>;
+  };
 
   const attach = (
     user: User<InstanceSnapshot, InstanceActions>,

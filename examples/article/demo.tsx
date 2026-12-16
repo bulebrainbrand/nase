@@ -105,8 +105,8 @@ const articleValue: ArticleValue = {
     },
     {
       title: "actions",
-      js: "machine.actions.increment();\nmachine.actions.increment();",
-      ts: "machine.actions.increment();\nmachine.actions.increment();",
+      js: "const state = machine.getSnapshot().state;\nmachine.actions[state].increment();\nmachine.actions[state].increment();",
+      ts: "const state = machine.getSnapshot().state;\nmachine.actions[state].increment();\nmachine.actions[state].increment();",
     },
     {
       title: "Mount",

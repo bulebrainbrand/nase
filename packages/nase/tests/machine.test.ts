@@ -4,6 +4,7 @@ import {
   defineMachine,
   type Snapshot,
   type SnapshotFor,
+  type SnapshotWithActions,
   type User,
 } from "../src/machine";
 
@@ -432,10 +433,11 @@ describe("machine", () => {
     machine.attach(() => listener);
     listener.mockClear();
 
-    machine.actions.idle.start();
+    machine.actions.idle.increment(1);
     await flush();
 
     expect(machine.getSnapshot().state).toBe("running");
+    expect(machine.getSnapshot().value).toEqual({ count: 0 });
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -480,6 +482,8 @@ describe("machine", () => {
     });
 
     machine.actions.idle.ready();
+
+    expect(machine.actions[machine.getSnapshot().state]).toEqual({});
     await flush();
 
     expect(readyActions).toBe(machine.actions.ready);
@@ -492,5 +496,118 @@ describe("machine", () => {
     const empty = emptyDefinition.spawn();
 
     expect(empty.actions.ready).toEqual({});
+  });
+
+  it("presents snapshots whose fields come from prototype getters", async () => {
+    type Values = { idle: number; ready: number };
+    const readySnapshot = Object.create({
+      state: "ready",
+      value: 1,
+    }) as Snapshot<Values>;
+    const definition = defineMachine<Values>()({
+      initial: { state: "idle", value: 0 },
+      transitions: {
+        idle: {
+          ready: () => readySnapshot,
+        },
+      },
+    });
+    const machine = definition.spawn();
+    const seen: Array<SnapshotWithActions<Snapshot<Values>, typeof machine.actions>> = [];
+    machine.attach(() => (snapshot) => {
+      seen.push(snapshot);
+    });
+
+    machine.actions.idle.ready();
+    await flush();
+
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toMatchObject({ state: "ready", value: 1 });
+    expect(seen[1].actions).toBe(machine.actions.ready);
+  });
+
+  it("stores state names that collide with object prototype keys", () => {
+    type Values = { toString: number; __proto__: number };
+    const definition = defineMachine<Values>()({
+      initial: { state: "toString", value: 0 },
+      transitions: {
+        toString: {
+          next: (): Snapshot<Values> => ({ state: "__proto__", value: 1 }),
+        },
+        ["__proto__"]: {
+          back: (): Snapshot<Values> => ({ state: "toString", value: 2 }),
+        },
+      },
+    });
+    const machine = definition.spawn();
+
+    expect(Object.getPrototypeOf(machine.actions)).toBeNull();
+    expect(machine.actions.toString).toEqual({ next: expect.any(Function) });
+    expect(machine.actions["__proto__"]).toEqual({ back: expect.any(Function) });
+
+    machine.actions.toString.next();
+    expect(machine.getSnapshot()).toEqual({ state: "__proto__", value: 1 });
+
+    machine.actions["__proto__"].back();
+    expect(machine.getSnapshot()).toEqual({ state: "toString", value: 2 });
+
+    const emptyToString = defineMachine<{ toString: void }>()({
+      initial: { state: "toString" },
+      transitions: {},
+    }).spawn();
+    const emptyProto = defineMachine<{ __proto__: void }>()({
+      initial: { state: "__proto__" },
+      transitions: {},
+    }).spawn();
+
+    expect(emptyToString.actions.toString).toEqual({});
+    expect(emptyProto.actions["__proto__"]).toEqual({});
+  });
+
+  it("treats explicitly undefined transitions as an empty map", () => {
+    type Values = { idle: number; ready: number };
+    const definition = defineMachine<Values>()({
+      initial: { state: "idle", value: 0 },
+      transitions: {
+        idle: {
+          ready: (): Snapshot<Values> => ({ state: "ready", value: 1 }),
+        },
+        ready: undefined,
+      },
+    });
+    const machine = definition.spawn();
+
+    expect(machine.actions.ready).toEqual({});
+    machine.actions.idle.ready();
+    expect(machine.getSnapshot()).toEqual({ state: "ready", value: 1 });
+    expect(machine.actions.ready).toEqual({});
+  });
+
+  it("presents void-state snapshots without adding a value field", async () => {
+    type Values = { light: void; dark: void };
+    const definition = defineMachine<Values>()({
+      initial: { state: "light" },
+      transitions: {
+        light: {
+          toggle: () => ({ state: "dark" }),
+        },
+        dark: {
+          toggle: () => ({ state: "light" }),
+        },
+      },
+    });
+    const machine = definition.spawn();
+    const seen: Array<SnapshotWithActions<Snapshot<Values>, typeof machine.actions>> = [];
+    machine.attach(() => (snapshot) => {
+      seen.push(snapshot);
+    });
+
+    machine.actions.light.toggle();
+    await flush();
+
+    expect(seen).toHaveLength(2);
+    expect(seen[1].state).toBe("dark");
+    expect(seen[1].actions).toBe(machine.actions.dark);
+    expect("value" in seen[1]).toBe(false);
   });
 });
