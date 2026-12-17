@@ -1,5 +1,8 @@
+export type VNodeRenderProp = (snapshot: any) => VNode;
+
 export type VNodeChild =
   | VNode
+  | VNodeRenderProp
   | string
   | number
   | boolean
@@ -32,6 +35,9 @@ export interface VNode {
 declare global {
   namespace JSX {
     type Element = VNode;
+    interface ElementChildrenAttribute {
+      children: unknown;
+    }
     interface IntrinsicElements {
       [tag: string]: Record<string, unknown>;
     }
@@ -49,7 +55,12 @@ function createTextVNode(value: string): VNode {
 function normalizeChildren(input: VNodeChild | readonly VNodeChild[] | undefined): VNode[] {
   const result: VNode[] = [];
   const visit = (child: VNodeChild) => {
-    if (child === null || child === undefined || typeof child === "boolean") {
+    if (
+      child === null ||
+      child === undefined ||
+      typeof child === "boolean" ||
+      typeof child === "function"
+    ) {
       return;
     }
     if (Array.isArray(child)) {
@@ -85,6 +96,16 @@ export function h(
   const normalizedProps: Record<string, unknown> = { ...source };
   delete normalizedProps.children;
   delete normalizedProps.key;
+  if (typeof type === "function") {
+    normalizedProps.children =
+      Array.isArray(rawChildren) && rawChildren.length === 1 ? rawChildren[0] : rawChildren;
+    return {
+      type,
+      props: normalizedProps,
+      children: [],
+      key: typeof key === "string" || typeof key === "number" ? key : undefined,
+    };
+  }
   return {
     type,
     props: normalizedProps,

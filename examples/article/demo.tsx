@@ -6,7 +6,7 @@ import {
   type SnapshotWithActions,
   type User,
 } from "nase";
-import { createRenderUser, h, Mount, type VNode } from "@nase/jsx";
+import { createMount, createRenderUser, h, type VNode } from "@nase/jsx";
 
 type FetchValues = {
   idle: void;
@@ -135,6 +135,10 @@ export const themeMachine = themeDefinition.spawn();
 export const langMachine = langDefinition.spawn();
 export const articleMachine = articleDefinition.spawn();
 export const statusMachine = combine(fetchMachine, langMachine);
+const ThemeMount = createMount(themeMachine);
+const LangMount = createMount(langMachine);
+const FetchMount = createMount(fetchMachine);
+const StatusMount = createMount(statusMachine);
 
 export const userForDom: User<Snapshot<ThemeValues>, typeof themeMachine.actions> = (
   _initial,
@@ -153,14 +157,13 @@ function CodeBlock(props: { title: string; js: string; ts: string }): VNode {
   return (
     <div class="code-block">
       <div class="code-title">{props.title}</div>
-      <Mount
-        machine={langMachine}
-        render={({ state }) => (
+      <LangMount>
+        {({ state }) => (
           <pre data-lang={state}>
             <code>{state === "js" ? props.js : props.ts}</code>
           </pre>
         )}
-      />
+      </LangMount>
     </div>
   );
 }
@@ -228,10 +231,7 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
           >
             Toggle theme
           </button>
-          <Mount
-            machine={themeMachine}
-            render={({ state }) => <span data-theme-label>{state}</span>}
-          />
+          <ThemeMount>{({ state }) => <span data-theme-label>{state}</span>}</ThemeMount>
           <button
             type="button"
             data-action="lang"
@@ -239,10 +239,7 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
           >
             Toggle language
           </button>
-          <Mount
-            machine={langMachine}
-            render={({ state }) => <span data-lang-label>{state}</span>}
-          />
+          <LangMount>{({ state }) => <span data-lang-label>{state}</span>}</LangMount>
         </div>
       </header>
       <main class="layout">
@@ -252,10 +249,9 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
           ))}
         </section>
         <aside class="sidebar">
-          <Mount machine={fetchMachine} render={(snapshot) => <FetchPanel {...snapshot} />} />
-          <Mount
-            machine={fetchMachine}
-            render={({ state, actions }) => (
+          <FetchMount render={FetchPanel} />
+          <FetchMount>
+            {({ state, actions }) => (
               <section class="panel" data-panel="quick-fetch">
                 <h2>state-scoped actions</h2>
                 <p data-quick-state>{state}</p>
@@ -272,8 +268,8 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
                 ) : null}
               </section>
             )}
-          />
-          <Mount machine={statusMachine} render={(snapshot) => <StatusPanel {...snapshot} />} />
+          </FetchMount>
+          <StatusMount render={StatusPanel} />
         </aside>
       </main>
     </div>

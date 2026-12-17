@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 import { defineMachine, type Snapshot, type SnapshotWithActions } from "nase";
-import { createRenderUser, Mount } from "../src/renderUser";
+import { createMount, createRenderUser, Mount } from "../src/renderUser";
 import { h, mount, patch, unmount, type VNode } from "../src/vdom";
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
@@ -220,6 +220,109 @@ describe("Mount", () => {
     mount(app, container);
     expect(container.textContent).toBe("idle");
     unmount(app);
+  });
+
+  it("narrows actions by the state type in children", () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const app = Mount({
+      machine,
+      children: ({ state, actions }) => {
+        if (state === "idle") {
+          expectTypeOf(actions).toEqualTypeOf<{
+            activate: () => void;
+            setValue: (value: number) => void;
+          }>();
+        } else {
+          expectTypeOf(actions).toEqualTypeOf<{
+            setValue: (value: number) => void;
+          }>();
+        }
+        return h("p", null, state);
+      },
+    });
+
+    mount(app, container);
+    expect(container.textContent).toBe("idle");
+    unmount(app);
+  });
+
+  it("renders through a children render prop passed as the JSX child", async () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const app = h(
+      "main",
+      null,
+      h(Mount, { machine }, ({ state, value }: View) =>
+        h("p", { "data-mounted": state }, `${state}:${value}`),
+      ),
+    );
+
+    mount(app, container);
+
+    expect(container.querySelector("[data-mounted]")?.textContent).toBe("idle:0");
+
+    machine.actions.idle.activate();
+    await flush();
+
+    expect(container.querySelector("[data-mounted]")?.textContent).toBe("active:0");
+
+    unmount(app);
+  });
+});
+
+describe("createMount", () => {
+  it("binds a machine and renders through a render prop", async () => {
+    const machine = definition.spawn();
+    const BoundMount = createMount(machine);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const app = h(BoundMount, {
+      render: ({ state, value }: View) => h("p", { "data-mounted": state }, `${state}:${value}`),
+    });
+
+    mount(app, container);
+
+    expect(container.querySelector("[data-mounted]")?.textContent).toBe("idle:0");
+
+    machine.actions.idle.setValue(3);
+    await flush();
+
+    expect(container.querySelector("[data-mounted]")?.textContent).toBe("idle:3");
+
+    unmount(app);
+
+    machine.actions.idle.activate();
+    await flush();
+
+    expect(container.querySelector("[data-mounted]")).toBeNull();
+  });
+
+  it("binds a machine and renders through a children render prop", () => {
+    const machine = definition.spawn();
+    const BoundMount = createMount(machine);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const app = h(BoundMount, null, ({ state }: View) => h("p", null, state));
+
+    mount(app, container);
+
+    expect(container.textContent).toBe("idle");
+
+    unmount(app);
+  });
+
+  it("keeps render and children mutually exclusive in types", () => {
+    const BoundMount = createMount(definition.spawn());
+
+    expectTypeOf(BoundMount)
+      .parameter(0)
+      .toEqualTypeOf<
+        | { readonly render: (snapshot: View) => VNode; readonly children?: never }
+        | { readonly render?: never; readonly children: (snapshot: View) => VNode }
+      >();
   });
 });
 

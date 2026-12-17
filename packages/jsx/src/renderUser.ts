@@ -25,15 +25,35 @@ export function createRenderUser<SnapshotType extends SnapshotLike, A>(
   };
 }
 
-export function Mount<SnapshotType extends SnapshotLike, A>(props: {
-  machine: Machine<SnapshotType, A>;
-  render: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
-}): VNode {
+export type MountContent<SnapshotType extends SnapshotLike, A> =
+  | {
+      readonly render: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
+      readonly children?: never;
+    }
+  | {
+      readonly render?: never;
+      readonly children: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
+    };
+
+export type MountProps<SnapshotType extends SnapshotLike, A> = {
+  readonly machine: Machine<SnapshotType, A>;
+} & MountContent<SnapshotType, A>;
+
+export function Mount<SnapshotType extends SnapshotLike, A>(
+  props: MountProps<SnapshotType, A>,
+): VNode {
+  const content = props.render ?? props.children;
   return h("div", {
     style: "display: contents",
     onMount: (el: HTMLElement, signal: AbortSignal) => {
-      const user = createRenderUser<SnapshotType, A>(el, props.render);
+      const user = createRenderUser<SnapshotType, A>(el, content!);
       props.machine.attach(user, signal);
     },
   });
+}
+
+export function createMount<SnapshotType extends SnapshotLike, A>(
+  machine: Machine<SnapshotType, A>,
+): (props: MountContent<SnapshotType, A>) => VNode {
+  return (props) => Mount({ ...props, machine });
 }
