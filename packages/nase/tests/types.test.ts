@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import { combine } from "../src/combine";
 import { defineMachine, type NoActions, type Snapshot } from "../src/machine";
+import { when } from "../src/when";
 
 describe("types", () => {
   it("infers action arguments and snapshots from a state value map", () => {
@@ -93,6 +94,62 @@ describe("types", () => {
     expectTypeOf(machine.actions.idle.fetch).parameter(0).toEqualTypeOf<string>();
     expectTypeOf(machine.actions.pending.succeed).parameter(0).toEqualTypeOf<Data>();
     expectTypeOf(machine.getSnapshot()).toEqualTypeOf<Snapshot<Values>>();
+  });
+
+  it("narrows the value and actions in state scopes", () => {
+    type Data = { title: string };
+    type Values = {
+      idle: null;
+      pending: { url: string };
+      success: Data;
+      failed: Error;
+    };
+    const definition = defineMachine<Values>()({
+      initial: { state: "idle", value: null },
+      transitions: {
+        idle: {
+          fetch: (_curr, url: string): Snapshot<Values> => ({
+            state: "pending",
+            value: { url },
+          }),
+        },
+        pending: {
+          succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
+          fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
+        },
+      },
+    });
+    const machine = definition.spawn();
+
+    machine.attach(
+      when("pending", async (value, actions, signal) => {
+        expectTypeOf(value).toEqualTypeOf<{ url: string }>();
+        expectTypeOf(actions).toEqualTypeOf<{
+          succeed: (data: Data) => void;
+          fail: (error: Error) => void;
+        }>();
+        expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+        actions.succeed({ title: value.url });
+      }),
+    );
+
+    type VoidValues = { idle: void; active: number };
+    const voidMachine = defineMachine<VoidValues>()({
+      initial: { state: "idle" },
+      transitions: {
+        active: {
+          stop: (): Snapshot<VoidValues> => ({ state: "idle" }),
+        },
+      },
+    }).spawn();
+
+    voidMachine.attach(
+      when("idle", (value, actions, signal) => {
+        expectTypeOf(value).toEqualTypeOf<void | undefined>();
+        expectTypeOf(actions).toEqualTypeOf<NoActions>();
+        expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+      }),
+    );
   });
 
   it("preserves source state and value correlations through combine", () => {

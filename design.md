@@ -140,6 +140,31 @@ function combine<
 - Machineコアの拡張は不要。
 - JSXレンダラーがDOMノードのマウント／アンマウント時に `AbortController` を管理し、対象Machineへ `user` を `attach` / `abort` するだけ。
 
+### 3.4 状態スコープヘルパー `when`
+「ある状態にいる間だけ生きる処理」を `attach` の上に宣言するヘルパー。Machineコアの変更は不要。
+
+```ts
+const detach = fetchMachine.attach(
+  when('pending', async (value, actions, signal) => {
+    try {
+      const res = await fetch(value.url, { signal });
+      actions.succeed(await res.json());
+    } catch (err) {
+      actions.fail(err as Error);
+    }
+  }),
+  externalSignal? // 省略可
+);
+```
+
+- `when(state, handler)` は `User` を返すため、既存の `attach(user, signal?)` にそのまま渡せる。
+- 対象の `state` に入るとハンドラを実行し、その状態を抜けると実行ごとの `signal` を `abort` する。
+- 同じ `state` のまま `value` が変わった場合も、古い `signal` を `abort` して新しい `value` で再実行する（`Object.is` 比較）。
+- ハンドラに渡す `actions` はその実行専用のガード付きで、`signal.aborted` のときは no-op になる。これにより、古い実行の結果が再進入後・再実行後の新しい状態に作用するのを防ぐ。
+- 通知はマイクロタスク単位でバッチされるため、同一マイクロタスク内の状態往復（例: `pending` → `idle` → 同じvalueの `pending`）は観測されず、再起動しない。
+- ハンドラが返す Promise は待たず、エラー処理はハンドラ側の `try/catch` に任せる。
+- `const` 型パラメータで `state` をリテラルとして推論し、`attach` の文脈型から machine の snapshot / actions 型を取り込むことで、`value` と `actions` が state に応じて絞り込まれる。
+
 ---
 
 ## 4. 自作JSX / VDOM レンダラー仕様（`packages/jsx`・opt-in）
