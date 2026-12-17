@@ -55,5 +55,5 @@ export function Mount<SnapshotType extends SnapshotLike, A>(
 export function createMount<SnapshotType extends SnapshotLike, A>(
   machine: Machine<SnapshotType, A>,
 ): (props: MountContent<SnapshotType, A>) => VNode {
-  return (props) => Mount({ machine, ...props });
+  return (props) => Mount({ ...props, machine });
 }
