@@ -557,6 +557,37 @@ describe("vdom", () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
 
+  it("calls onPatch with the element on patches", () => {
+    const patched = vi.fn();
+    const prev = h("div", { onPatch: patched }, "one");
+    const container = mountIn(prev);
+
+    expect(patched).not.toHaveBeenCalled();
+
+    const next = h("div", { onPatch: patched }, "two");
+    patch(prev, next, container);
+
+    expect(patched).toHaveBeenCalledWith(container.firstElementChild);
+    expect(container.firstElementChild?.hasAttribute("onpatch")).toBe(false);
+    expect(container.textContent).toBe("two");
+  });
+
+  it("leaves onUpdate to the browser event system", () => {
+    const updated = vi.fn();
+    const prev = h("video", { onUpdate: updated });
+    const container = mountIn(prev);
+    const video = container.querySelector("video")!;
+
+    patch(prev, h("video", { onUpdate: updated }), container);
+    expect(updated).not.toHaveBeenCalled();
+
+    const event = new Event("update");
+    video.dispatchEvent(event);
+
+    expect(updated).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenCalledWith(event);
+  });
+
   it("unmounts components, fragments and event listeners recursively", () => {
     const listener = vi.fn();
     const Component = () => h("button", { onClick: listener }, "button");

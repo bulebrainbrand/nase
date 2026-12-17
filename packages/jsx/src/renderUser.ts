@@ -1,19 +1,20 @@
 import type { Machine, SnapshotLike, SnapshotWithActions, User } from "nase";
 import { h, mount, patch, unmount, type VNode } from "./vdom";
 
-export function createRenderUser<SnapshotType extends SnapshotLike, A>(
+function createRenderBinding<SnapshotType extends SnapshotLike, A>(
   container: HTMLElement,
   Component: (props: SnapshotWithActions<SnapshotType, A>) => VNode,
-): User<SnapshotType, A> {
-  return (_initial, signal) => {
-    let prevVNode: VNode | null = null;
+) {
+  let prevVNode: VNode | null = null;
+  let updateSnapshot: ((snapshot: SnapshotWithActions<SnapshotType, A>) => void) | null = null;
+  const user: User<SnapshotType, A> = (_initial, signal) => {
     signal.addEventListener("abort", () => {
       if (prevVNode) {
         unmount(prevVNode);
         prevVNode = null;
       }
     });
-    return (snapshot) => {
+    updateSnapshot = (snapshot) => {
       const nextVNode = Component(snapshot);
       if (!prevVNode) {
         mount(nextVNode, container);
@@ -22,7 +23,21 @@ export function createRenderUser<SnapshotType extends SnapshotLike, A>(
       }
       prevVNode = nextVNode;
     };
+    return updateSnapshot;
   };
+  return {
+    user,
+    rerender: (snapshot: SnapshotWithActions<SnapshotType, A>) => {
+      updateSnapshot!(snapshot);
+    },
+  };
+}
+
+export function createRenderUser<SnapshotType extends SnapshotLike, A>(
+  container: HTMLElement,
+  Component: (props: SnapshotWithActions<SnapshotType, A>) => VNode,
+): User<SnapshotType, A> {
+  return createRenderBinding(container, Component).user;
 }
 
 export type MountContent<SnapshotType extends SnapshotLike, A> =
@@ -39,15 +54,61 @@ export type MountProps<SnapshotType extends SnapshotLike, A> = {
   readonly machine: Machine<SnapshotType, A>;
 } & MountContent<SnapshotType, A>;
 
+type MountedContent = (snapshot: any) => VNode;
+
+type MountedRecord = {
+  machine: Machine<any, any>;
+  content: MountedContent;
+  signal: AbortSignal;
+  user: User<any, any>;
+  detach: () => void;
+  lastSnapshot: any;
+  rerender: (snapshot: any) => void;
+};
+
+const mountedRecords = new WeakMap<HTMLElement, MountedRecord>();
+
 export function Mount<SnapshotType extends SnapshotLike, A>(
   props: MountProps<SnapshotType, A>,
 ): VNode {
-  const content = props.render ?? props.children;
+  const content = (props.render ?? props.children) as MountedContent;
   return h("div", {
     style: "display: contents",
     onMount: (el: HTMLElement, signal: AbortSignal) => {
-      const user = createRenderUser<SnapshotType, A>(el, content!);
-      props.machine.attach(user, signal);
+      let record!: MountedRecord;
+      const binding = createRenderBinding(el, (snapshot: any) => {
+        record.lastSnapshot = snapshot;
+        return record.content(snapshot);
+      });
+      record = {
+        machine: props.machine as Machine<any, any>,
+        content,
+        signal,
+        user: binding.user as User<any, any>,
+        detach: null as unknown as () => void,
+        lastSnapshot: null,
+        rerender: binding.rerender as (snapshot: any) => void,
+      };
+      mountedRecords.set(el, record);
+      signal.addEventListener(
+        "abort",
+        () => {
+          mountedRecords.delete(el);
+        },
+        { once: true },
+      );
+      record.detach = props.machine.attach(binding.user as User<SnapshotType, A>, signal);
+    },
+    onPatch: (el: HTMLElement) => {
+      const record = mountedRecords.get(el)!;
+      record.content = content;
+      if (record.machine !== props.machine) {
+        record.detach();
+        record.machine = props.machine as Machine<any, any>;
+        record.detach = props.machine.attach(record.user, record.signal);
+      } else {
+        record.rerender(record.lastSnapshot);
+      }
     },
   });
 }

@@ -1,0 +1,74 @@
+import { createMount, h, type VNode } from "@nase/jsx";
+import type { RouterRoutes, RouterSnapshot } from "./match";
+import type { RouterMachine } from "./router";
+
+export type LinkProps = {
+  readonly href: string;
+  readonly replace?: boolean;
+} & Record<string, unknown>;
+
+export type LinkTag = (props: LinkProps) => VNode;
+
+export type RouteRenderers<R extends RouterRoutes> = {
+  [K in RouterSnapshot<R>["state"]]: (
+    value: Extract<RouterSnapshot<R>, { state: K }> extends { value: infer V } ? V : undefined,
+  ) => VNode;
+};
+
+function isInterceptableHref(target: URL): boolean {
+  return ["http:", "https:"].includes(target.protocol) && target.origin === window.location.origin;
+}
+
+function isDownload(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== false;
+}
+
+export function defineLinkTag<R extends RouterRoutes>(router: RouterMachine<R>): LinkTag {
+  return (props) => {
+    const { href, replace, ...rest } = props;
+    const onClick = (event: MouseEvent) => {
+      const userOnClick = rest.onClick;
+      if (typeof userOnClick === "function") {
+        userOnClick(event);
+      }
+      if (event.defaultPrevented) {
+        return;
+      }
+      if (event.button !== 0) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      if (typeof rest.target === "string" && rest.target !== "_self") {
+        return;
+      }
+      if (isDownload(rest.download)) {
+        return;
+      }
+      const target = new URL((event.currentTarget as HTMLAnchorElement).href);
+      if (!isInterceptableHref(target)) {
+        return;
+      }
+      event.preventDefault();
+      const snapshot = router.getSnapshot();
+      router.actions[snapshot.state].navigate(`${target.pathname}${target.search}${target.hash}`, {
+        replace: replace === true,
+      });
+    };
+    return h("a", { ...rest, href, onClick });
+  };
+}
+
+export function defineRouteTag<R extends RouterRoutes>(
+  router: RouterMachine<R>,
+): (props: { readonly routes: RouteRenderers<R> }) => VNode {
+  const RouteMount = createMount(router);
+  return (props) =>
+    RouteMount({
+      children: (snapshot) => {
+        const renderers = props.routes as unknown as Record<string, (value: unknown) => VNode>;
+        return renderers[snapshot.state](snapshot.value);
+      },
+    });
+}

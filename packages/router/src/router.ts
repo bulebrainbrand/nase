@@ -1,0 +1,62 @@
+import { createMachine, type Machine, type Snapshot, type TransitionsByState } from "nase";
+import {
+  compileRoutes,
+  resolveRoute,
+  type CompiledRoute,
+  type RouterRoutes,
+  type RouterSnapshot,
+  type RouterValues,
+} from "./match";
+
+export type NavigateOptions = { readonly replace?: boolean };
+
+export type RouterActions = {
+  navigate(to: string, options?: NavigateOptions): void;
+  sync(url: string): void;
+};
+
+export type RouterActionsMap<R extends RouterRoutes> = {
+  [K in (keyof R & string) | "notFound"]: RouterActions;
+};
+
+export type RouterMachine<R extends RouterRoutes> = Machine<RouterSnapshot<R>, RouterActionsMap<R>>;
+
+type RuntimeSnapshot = {
+  readonly state: string;
+  readonly value: { readonly url: string };
+};
+
+function resolveNext(
+  compiled: readonly CompiledRoute[],
+  url: string,
+  replace: boolean,
+  curr?: RuntimeSnapshot,
+): RuntimeSnapshot {
+  const next = resolveRoute(compiled, url, replace);
+  if (curr && curr.state === next.state && curr.value.url === next.value.url) {
+    return curr;
+  }
+  return next;
+}
+
+function transitionsFor(compiled: readonly CompiledRoute[]) {
+  return {
+    navigate: (curr: RuntimeSnapshot, to: string, options?: NavigateOptions) =>
+      resolveNext(compiled, to, options?.replace === true, curr),
+    sync: (curr: RuntimeSnapshot, url: string) => resolveNext(compiled, url, false, curr),
+  };
+}
+
+export function createRouterMachine<const R extends RouterRoutes>(routes: R): RouterMachine<R> {
+  const compiled = compileRoutes(routes);
+  const transitions = Object.create(null) as Record<string, ReturnType<typeof transitionsFor>>;
+  for (const state of Object.keys(routes)) {
+    transitions[state] = transitionsFor(compiled);
+  }
+  transitions.notFound = transitionsFor(compiled);
+  const machine = createMachine<RouterValues<R>, TransitionsByState<RouterValues<R>>>({
+    initial: resolveNext(compiled, "/", false) as unknown as Snapshot<RouterValues<R>>,
+    transitions: transitions as unknown as TransitionsByState<RouterValues<R>>,
+  });
+  return machine as unknown as RouterMachine<R>;
+}

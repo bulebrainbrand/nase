@@ -314,6 +314,66 @@ describe("createMount", () => {
     unmount(app);
   });
 
+  it("updates mounted render content without reattaching", async () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const prev = Mount({
+      machine,
+      render: ({ state }: View) => h("p", null, `first:${state}`),
+    });
+    mount(prev, container);
+
+    const next = Mount({
+      machine,
+      render: ({ state }: View) => h("p", null, `updated:${state}`),
+    });
+    patch(prev, next, container);
+    expect(container.textContent).toBe("updated:idle");
+
+    machine.actions.idle.activate();
+    await flush();
+
+    expect(container.textContent).toBe("updated:active");
+
+    unmount(next);
+    machine.actions.active.setValue(4);
+    await flush();
+
+    expect(container.textContent).toBe("");
+  });
+
+  it("switches to a new machine when the machine prop changes", async () => {
+    const first = definition.spawn();
+    const second = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const prev = Mount({
+      machine: first,
+      render: ({ state, value }: View) => h("p", null, `first:${state}:${value}`),
+    });
+    mount(prev, container);
+    expect(container.textContent).toBe("first:idle:0");
+
+    const next = Mount({
+      machine: second,
+      render: ({ state, value }: View) => h("p", null, `second:${state}:${value}`),
+    });
+    patch(prev, next, container);
+    expect(container.textContent).toBe("second:idle:0");
+
+    first.actions.idle.setValue(9);
+    await flush();
+    expect(container.textContent).toBe("second:idle:0");
+
+    second.actions.idle.setValue(3);
+    await flush();
+    expect(container.textContent).toBe("second:idle:3");
+
+    unmount(next);
+    expect(container.textContent).toBe("");
+  });
+
   it("keeps render and children mutually exclusive in types", () => {
     const BoundMount = createMount(definition.spawn());
 
@@ -337,5 +397,6 @@ describe("Mount in JSX", () => {
     expect(vnode.type).toBe("div");
     expect(vnode.props.style).toBe("display: contents");
     expect(typeof vnode.props.onMount).toBe("function");
+    expect(typeof vnode.props.onPatch).toBe("function");
   });
 });
