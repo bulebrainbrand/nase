@@ -1,4 +1,11 @@
-import { combine, defineMachine, type Snapshot, type SnapshotWithActions, type User } from "nase";
+import {
+  combine,
+  defineMachine,
+  when,
+  type Snapshot,
+  type SnapshotWithActions,
+  type User,
+} from "nase";
 import { createRenderUser, h, Mount, type VNode } from "@nase/jsx";
 
 type FetchValues = {
@@ -128,46 +135,6 @@ export const themeMachine = themeDefinition.spawn();
 export const langMachine = langDefinition.spawn();
 export const articleMachine = articleDefinition.spawn();
 export const statusMachine = combine(fetchMachine, langMachine);
-
-export const userForFetch: User<Snapshot<FetchValues>, typeof fetchMachine.actions> = (
-  _initial,
-  signal,
-) => {
-  let controller: AbortController | null = null;
-  signal.addEventListener(
-    "abort",
-    () => {
-      controller?.abort();
-    },
-    { once: true },
-  );
-  return (snapshot) => {
-    if (snapshot.state !== "pending") {
-      return;
-    }
-    const actions = snapshot.actions;
-    controller?.abort();
-    controller = new AbortController();
-    const current = controller;
-    fetch(snapshot.value.url, { signal: current.signal })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        return response.json();
-      })
-      .then((data) => {
-        if (!current.signal.aborted) {
-          actions.succeed(data);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!current.signal.aborted) {
-          actions.fail(error);
-        }
-      });
-  };
-};
 
 export const userForDom: User<Snapshot<ThemeValues>, typeof themeMachine.actions> = (
   _initial,
@@ -315,7 +282,27 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
 
 export function mountDemo(container: HTMLElement) {
   themeMachine.attach(userForDom);
-  fetchMachine.attach(userForFetch);
+  fetchMachine.attach(
+    when("pending", (value, actions, signal) => {
+      fetch(value.url, { signal: signal })
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          return response.json();
+        })
+        .then((data) => {
+          if (!signal.aborted) {
+            actions.succeed(data);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!signal.aborted) {
+            actions.fail(error);
+          }
+        });
+    }),
+  );
   const articleUser = createRenderUser<Snapshot<ArticleValues>, typeof articleMachine.actions>(
     container,
     App,
