@@ -15,12 +15,8 @@ export type RouteRenderers<R extends RouterRoutes> = {
   ) => VNode;
 };
 
-function isExternalHref(target: URL): boolean {
-  return target.origin !== window.location.origin;
-}
-
-function resolveHref(href: string): URL {
-  return new URL(href, window.location.href);
+function isInterceptableHref(target: URL): boolean {
+  return ["http:", "https:"].includes(target.protocol) && target.origin === window.location.origin;
 }
 
 function isDownload(value: unknown): boolean {
@@ -50,8 +46,8 @@ export function defineLinkTag<R extends RouterRoutes>(router: RouterMachine<R>):
       if (isDownload(rest.download)) {
         return;
       }
-      const target = resolveHref(href);
-      if (isExternalHref(target)) {
+      const target = new URL((event.currentTarget as HTMLAnchorElement).href);
+      if (!isInterceptableHref(target)) {
         return;
       }
       event.preventDefault();

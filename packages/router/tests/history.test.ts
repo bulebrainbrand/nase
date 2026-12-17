@@ -50,7 +50,8 @@ describe("attachHistory", () => {
     detach();
   });
 
-  it("replaces history when requested", async () => {
+  it("replaces history when requested and preserves the entry state", async () => {
+    window.history.replaceState({ scroll: 12 }, "", "/");
     const replace = vi.spyOn(window.history, "replaceState");
     const router = createRouterMachine(routes);
     const detach = attachHistory(router);
@@ -58,7 +59,8 @@ describe("attachHistory", () => {
     router.actions.home.navigate("/articles/2", { replace: true });
     await flush();
 
-    expect(replace).toHaveBeenCalledWith(null, "", "/articles/2");
+    expect(replace).toHaveBeenCalledWith({ scroll: 12 }, "", "/articles/2");
+    expect(window.history.state).toEqual({ scroll: 12 });
     expect(window.location.pathname).toBe("/articles/2");
 
     detach();
@@ -76,17 +78,139 @@ describe("attachHistory", () => {
     expect(router.getSnapshot().state).toBe("home");
   });
 
-  it("accepts a history user directly", () => {
+  it("uses the current route action for popstate before pending notifications", async () => {
+    const push = vi.spyOn(window.history, "pushState");
     const router = createRouterMachine(routes);
-    const user = createHistoryUser<
-      RouterSnapshot<typeof routes>,
-      RouterActionsMap<typeof routes>
-    >();
+    const detach = attachHistory(router);
+
+    router.actions.home.navigate("/articles/1");
+    window.history.replaceState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await flush();
+
+    expect(router.getSnapshot().state).toBe("home");
+    expect(window.location.pathname).toBe("/");
+    expect(push).not.toHaveBeenCalled();
+
+    detach();
+  });
+
+  it("writes canonical dot-segment destinations", async () => {
+    const push = vi.spyOn(window.history, "pushState");
+    const router = createRouterMachine(routes);
+    const detach = attachHistory(router);
+
+    router.actions.home.navigate("/articles/1/../2");
+    await flush();
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("2");
+    expect(snapshot.value.path).toBe("/articles/2");
+    expect(snapshot.value.url).toBe("/articles/2");
+    expect(window.location.pathname).toBe("/articles/2");
+    expect(push).toHaveBeenCalledWith(null, "", "/articles/2");
+
+    detach();
+  });
+
+  it("keeps double-slash paths on the current origin", async () => {
+    const router = createRouterMachine(routes);
+    const detach = attachHistory(router);
+
+    router.actions.home.navigate("//articles/7");
+    await flush();
+    expect(router.getSnapshot().value.url).toBe("//articles/7");
+    expect(window.location.pathname).toBe("//articles/7");
+
+    router.actions.article.navigate("//articles/8?tab=code#top");
+    await flush();
+    expect(router.getSnapshot().value.url).toBe("//articles/8?tab=code#top");
+    expect(window.location.pathname).toBe("//articles/8");
+    expect(window.location.search).toBe("?tab=code");
+    expect(window.location.hash).toBe("#top");
+
+    detach();
+  });
+
+  it("recovers from rejected writes and retries later navigation", async () => {
+    const push = vi.spyOn(window.history, "pushState").mockImplementationOnce(() => {
+      throw new DOMException("blocked");
+    });
+    const router = createRouterMachine(routes);
+    const detach = attachHistory(router);
+    const states: string[] = [];
+    router.attach((_initial, _signal) => (snapshot) => {
+      states.push(snapshot.state);
+    });
+
+    router.actions.home.navigate("/articles/1");
+    await flush();
+
+    expect(router.getSnapshot().state).toBe("home");
+    expect(window.location.pathname).toBe("/");
+    expect(states).toContain("home");
+
+    router.actions.home.navigate("/articles/1");
+    await flush();
+
+    expect(router.getSnapshot().state).toBe("article");
+    expect(window.location.pathname).toBe("/articles/1");
+    expect(push).toHaveBeenCalledTimes(2);
+
+    detach();
+  });
+
+  it("accepts a history user directly with a current-actions resolver", async () => {
+    const router = createRouterMachine(routes);
+    const user = createHistoryUser<RouterSnapshot<typeof routes>, RouterActionsMap<typeof routes>>(
+      window,
+      () => router.actions[router.getSnapshot().state],
+    );
 
     const detach = router.attach(user);
 
     expect(router.getSnapshot().state).toBe("home");
 
+    router.actions.home.navigate("/articles/5");
+    window.history.replaceState(null, "", "/articles/9");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await flush();
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("9");
+
     detach();
+  });
+
+  it("falls back to the latest snapshot actions when invoked without a resolver", () => {
+    const first = { sync: vi.fn() };
+    const second = { sync: vi.fn() };
+    const user = createHistoryUser<
+      RouterSnapshot<typeof routes>,
+      RouterActionsMap<typeof routes>
+    >();
+    const controller = new AbortController();
+    const update = user(
+      { state: "home", value: { url: "/", path: "/", replace: false }, actions: first } as never,
+      controller.signal,
+    );
+
+    window.history.replaceState(null, "", "/articles/1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(first.sync).toHaveBeenCalledWith("/articles/1");
+
+    update({
+      state: "article",
+      value: { url: "/articles/1", path: "/articles/1", replace: false },
+      actions: second,
+    } as never);
+
+    window.history.replaceState(null, "", "/articles/2");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(second.sync).toHaveBeenCalledWith("/articles/2");
+
+    controller.abort();
   });
 });

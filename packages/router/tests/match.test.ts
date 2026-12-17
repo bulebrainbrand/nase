@@ -124,4 +124,70 @@ describe("matchRoute", () => {
 
     expect(snapshot.state).toBe("notFound");
   });
+
+  it("normalizes dot segments before matching and reporting", () => {
+    const snapshot = matchRoute(routes, "/articles/1/../2?tab=code#top");
+
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("2");
+    expect(snapshot.value.path).toBe("/articles/2");
+    expect(snapshot.value.url).toBe("/articles/2?tab=code#top");
+    expect(snapshot.value.query.get("tab")).toBe("code");
+    expect(snapshot.value.hash).toBe("#top");
+  });
+
+  it("normalizes encoded dot segments", () => {
+    const snapshot = matchRoute(routes, "/articles/1/%2e%2e/3");
+
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("3");
+    expect(snapshot.value.path).toBe("/articles/3");
+  });
+
+  it("keeps a leading double slash as part of the path", () => {
+    const snapshot = matchRoute(routes, "//articles/4");
+
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("4");
+    expect(snapshot.value.path).toBe("//articles/4");
+    expect(snapshot.value.url).toBe("//articles/4");
+  });
+
+  it("matches decoded static pattern segments", () => {
+    const encoded = {
+      greeting: "/hello%20world",
+      price: "/price/100%25",
+      cafe: "/caf%C3%A9",
+    } as const;
+
+    expect(matchRoute(encoded, "/hello%20world").state).toBe("greeting");
+    expect(matchRoute(encoded, "/price/100%25").state).toBe("price");
+    expect(matchRoute(encoded, "/caf%C3%A9").state).toBe("cafe");
+  });
+
+  it("canonicalizes route patterns before matching", () => {
+    const canonical = {
+      about: "/articles/../about",
+      article: "articles\\:id",
+    } as const;
+
+    expect(matchRoute(canonical, "/about").state).toBe("about");
+    const snapshot = matchRoute(canonical, "/articles/7");
+    expect(snapshot.state).toBe("article");
+    expect(
+      snapshot.state === "article" ? (snapshot.value.params as Record<string, string>).id : null,
+    ).toBe("7");
+  });
+
+  it("stores prototype-sensitive parameter names as own properties", () => {
+    const snapshot = matchRoute({ proto: "/:__proto__" } as const, "/value");
+
+    expect(snapshot.state).toBe("proto");
+    if (snapshot.state === "proto") {
+      const params = snapshot.value.params as Record<string, string>;
+      expect(Object.getPrototypeOf(params)).toBeNull();
+      expect(Object.hasOwn(params, "__proto__")).toBe(true);
+      expect(params.__proto__).toBe("value");
+    }
+  });
 });

@@ -85,6 +85,12 @@ function decodeSegment(segment: string): string {
   }
 }
 
+function canonicalPath(path: string): string {
+  const canonical = new URL("http://nase.invalid/");
+  canonical.pathname = path === "" ? "/" : path;
+  return canonical.pathname;
+}
+
 function parseUrl(input: string): ParsedUrl {
   const hashIndex = input.indexOf("#");
   const hash = hashIndex === -1 ? "" : input.slice(hashIndex);
@@ -92,15 +98,22 @@ function parseUrl(input: string): ParsedUrl {
   const queryIndex = withoutHash.indexOf("?");
   const search = queryIndex === -1 ? "" : withoutHash.slice(queryIndex);
   const rawPath = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
-  const path = rawPath === "" ? "/" : rawPath;
-  return { path, search, hash, query: new URLSearchParams(search) };
+  const canonical = new URL("http://nase.invalid/");
+  canonical.search = search;
+  canonical.hash = hash;
+  return {
+    path: canonicalPath(rawPath),
+    search: canonical.search,
+    hash: canonical.hash,
+    query: new URLSearchParams(canonical.search),
+  };
 }
 
 function compileRoute(name: string, pattern: string): CompiledRoute {
-  const segments = pathSegments(pattern).map<RouteSegment>((segment) =>
+  const segments = pathSegments(canonicalPath(pattern)).map<RouteSegment>((segment) =>
     segment.startsWith(":")
       ? { kind: "param", name: segment.slice(1) }
-      : { kind: "static", value: segment },
+      : { kind: "static", value: decodeSegment(segment) },
   );
   return {
     name,
@@ -122,7 +135,7 @@ function matchSegments(
   if (route.segments.length !== segments.length) {
     return null;
   }
-  const params: Record<string, string> = {};
+  const params = Object.create(null) as Record<string, string>;
   for (let index = 0; index < route.segments.length; index += 1) {
     const pattern = route.segments[index];
     const segment = segments[index];

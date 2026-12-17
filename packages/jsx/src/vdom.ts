@@ -18,6 +18,7 @@ const TEXT_TYPE = "#text";
 
 export interface LifecycleProps {
   onMount?: (el: HTMLElement, signal: AbortSignal) => void;
+  onPatch?: (el: HTMLElement) => void;
 }
 
 export interface VNode {
@@ -175,7 +176,7 @@ function applyDataset(el: HTMLElement, prev: unknown, next: unknown): void {
   }
 }
 
-const LIFECYCLE_KEYS = new Set(["onMount", "key", "children"]);
+const LIFECYCLE_KEYS = new Set(["onMount", "onPatch", "key", "children"]);
 const PROPERTY_NAMES = new Set([
   "value",
   "checked",
@@ -518,6 +519,10 @@ function patchNode(prev: VNode, next: VNode, parent: Node, before: Node | null):
   next.listeners = prev.listeners;
   applyProps(next, el, prev.props, next.props);
   patchChildren(el, prev.children, next.children, null);
+  const onPatch = next.props.onPatch;
+  if (typeof onPatch === "function") {
+    onPatch(el);
+  }
   next.nodes = [el];
 }
 

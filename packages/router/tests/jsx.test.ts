@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { h, mount, unmount } from "@nase/jsx";
+import { h, mount, patch, unmount } from "@nase/jsx";
 import { attachHistory } from "../src/history";
 import { defineLinkTag, defineRouteTag } from "../src/jsx";
 import { createRouterMachine } from "../src/router";
@@ -10,6 +10,7 @@ const routes = { home: "/", article: "/articles/:id" } as const;
 
 beforeEach(() => {
   document.body.innerHTML = "";
+  document.head.querySelectorAll("base").forEach((base) => base.remove());
   window.history.replaceState(null, "", "/");
 });
 
@@ -133,6 +134,52 @@ describe("defineLinkTag", () => {
     detach();
   });
 
+  it("resolves relative links against the document base URI", () => {
+    const { router, container, detach } = setup();
+    const base = document.createElement("base");
+    base.href = "/docs/";
+    document.head.appendChild(base);
+    const Link = defineLinkTag(router);
+    const vnode = Link({ href: "../articles/42", children: "Article" });
+    mount(vnode, container);
+    const anchor = container.querySelector("a")!;
+
+    expect(anchor.href).toBe(`${window.location.origin}/articles/42`);
+    const event = click(anchor);
+
+    expect(event.defaultPrevented).toBe(true);
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("42");
+    expect(snapshot.value.path).toBe("/articles/42");
+
+    unmount(vnode);
+    base.remove();
+    detach();
+  });
+
+  it("leaves non-http links to the browser", () => {
+    const { router, container, detach } = setup();
+    const Link = defineLinkTag(router);
+    const vnode = h(
+      "div",
+      null,
+      Link({ href: `blob:${window.location.origin}/123`, children: "blob" }),
+      Link({ href: "mailto:test@example.com", children: "mail" }),
+      Link({ href: "data:text/plain,hello", children: "data" }),
+    );
+    mount(vnode, container);
+    const [blob, mail, data] = container.querySelectorAll("a");
+
+    expect(click(blob).defaultPrevented).toBe(false);
+    expect(click(mail).defaultPrevented).toBe(false);
+    expect(click(data).defaultPrevented).toBe(false);
+    expect(router.getSnapshot().state).toBe("home");
+
+    unmount(vnode);
+    detach();
+  });
+
   it("honors user click handlers", () => {
     const { router, container, detach } = setup();
     const Link = defineLinkTag(router);
@@ -207,6 +254,63 @@ describe("defineRouteTag", () => {
     expect(container.textContent).toBe("/missing");
 
     unmount(vnode);
+    detach();
+  });
+
+  it("uses updated route mappings after rerendering", async () => {
+    const { router, container, detach } = setup();
+    const Route = defineRouteTag(router);
+    const renderers = (label: string) => ({
+      home: () => h("p", null, `${label}:home`),
+      article: (value: { params: { id: string } }) => h("p", null, `${label}:${value.params.id}`),
+      notFound: (value: { path: string }) => h("p", null, `${label}:${value.path}`),
+    });
+    const vnode = Route({ routes: renderers("first") });
+    mount(vnode, container);
+    expect(container.textContent).toBe("first:home");
+
+    patch(vnode, Route({ routes: renderers("updated") }), container);
+    expect(container.textContent).toBe("updated:home");
+
+    router.actions.home.navigate("/articles/5");
+    await flush();
+
+    expect(container.textContent).toBe("updated:5");
+
+    unmount(vnode);
+    detach();
+  });
+
+  it("keeps route attachments isolated between instances", async () => {
+    const { router, container: firstContainer, detach } = setup();
+    const secondContainer = document.createElement("div");
+    document.body.appendChild(secondContainer);
+    const Route = defineRouteTag(router);
+    const renderers = (label: string) => ({
+      home: () => h("p", null, `${label}:home`),
+      article: (value: { params: { id: string } }) => h("p", null, `${label}:${value.params.id}`),
+      notFound: (value: { path: string }) => h("p", null, `${label}:${value.path}`),
+    });
+    const first = Route({ routes: renderers("first") });
+    const second = Route({ routes: renderers("second") });
+    mount(first, firstContainer);
+    mount(second, secondContainer);
+
+    patch(first, Route({ routes: renderers("updated") }), firstContainer);
+    router.actions.home.navigate("/articles/1");
+    await flush();
+
+    expect(firstContainer.textContent).toBe("updated:1");
+    expect(secondContainer.textContent).toBe("second:1");
+
+    unmount(first);
+    router.actions.article.navigate("/articles/2");
+    await flush();
+
+    expect(secondContainer.textContent).toBe("second:2");
+    expect(firstContainer.textContent).toBe("");
+
+    unmount(second);
     detach();
   });
 });

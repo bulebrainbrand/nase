@@ -183,11 +183,12 @@ UIコンポーネントは状態（Hooks）を持たないため、Fiberのよ�
 ```ts
 export interface LifecycleProps {
   onMount?: (el: HTMLElement, signal: AbortSignal) => void;
+  onPatch?: (el: HTMLElement) => void;
 }
 ```
 - `mount(vnode, container)`: 実DOMを生成し、`onMount` があれば `AbortController` を生成して `onMount(el, ac.signal)` を呼ぶ。`ac` はDOMノードまたはVNodeに紐づけて保持する。
 - `patch(prevVNode, nextVNode, parentEl)`:
-  - タグ・コンポーネント種別が同じなら属性・イベント・テキスト・子要素を差分更新する（`key` 属性によるリスト差分対応を含む）。
+  - タグ・コンポーネント種別が同じなら属性・イベント・テキスト・子要素を差分更新する（`key` 属性によるリスト差分対応を含む）。差分更新の後に `onPatch` があれば要素を渡して呼ぶ。`onUpdate` のような通常のDOMイベント名とは衝突させない。
   - 種別が変わった場合は旧ノードを `unmount` し、新ノードを `mount` する。
 - `unmount(vnode)`: 紐づく `AbortController.abort()` を呼び出し、DOMから要素を削除する。
 
@@ -238,7 +239,7 @@ export function Mount<SnapshotType extends SnapshotLike, A>(props: {
   });
 }
 ```
-> **注意**: 親コンポーネントが再描画されても `<Mount>` の型と位置（または `key`）が同じであれば、`patch` 時に `onMount` を再実行せず既存の `User` インスタンスを維持すること。
+> **注意**: 親コンポーネントが再描画されても `<Mount>` の型と位置（または `key`）が同じであれば、`patch` 時に `onMount` を再実行せず既存の `User` インスタンスを維持すること。`onPatch` で最新の `render` / `children` を受け取り、最後のsnapshotで即座に再描画する。`machine` propが変わった場合は旧Machineからdetachし、新しいMachineへattachしてその現在のsnapshotを即座に描画する。
 
 ---
 

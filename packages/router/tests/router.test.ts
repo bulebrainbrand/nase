@@ -102,6 +102,17 @@ describe("createRouterMachine", () => {
     expect(states).toEqual(["home", "article"]);
   });
 
+  it("supports routes named __proto__", () => {
+    const protoRoutes = { ["__proto__"]: "/proto", home: "/" } as const;
+    const router = createRouterMachine(protoRoutes);
+
+    router.actions.home.navigate("/proto");
+    expect(router.getSnapshot().state).toBe("__proto__");
+
+    router.actions["__proto__"].navigate("/");
+    expect(router.getSnapshot().state).toBe("home");
+  });
+
   it("restarts when handlers for route values", async () => {
     const router = createRouterMachine(routes);
     const ids: string[] = [];
