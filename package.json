@@ -21,6 +21,7 @@
   "devDependencies": {
     "@mizchi/mutator": "^0.5.8",
     "@nase/jsx": "workspace:*",
+    "@nase/router": "workspace:*",
     "@vitest/coverage-v8": "5.1.2",
     "jsdom": "^31.3.0",
     "nase": "workspace:*",

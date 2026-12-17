@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vite-plus/test";
+import { when } from "nase";
+import { createRouterMachine } from "../src/router";
+
+const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+const routes = { home: "/", article: "/articles/:id" } as const;
+
+describe("createRouterMachine", () => {
+  it("starts at the root route", () => {
+    const router = createRouterMachine(routes);
+    const snapshot = router.getSnapshot();
+
+    expect(snapshot.state).toBe("home");
+    expect(snapshot.value.path).toBe("/");
+    expect(snapshot.value.params).toEqual({});
+  });
+
+  it("navigates to a parameterized route", () => {
+    const router = createRouterMachine(routes);
+
+    router.actions.home.navigate("/articles/42?tab=code#top");
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("42");
+    expect(snapshot.state === "article" ? snapshot.value.query.get("tab") : null).toBe("code");
+    expect(snapshot.state === "article" ? snapshot.value.hash : null).toBe("#top");
+    expect(snapshot.state === "article" ? snapshot.value.replace : null).toBe(false);
+  });
+
+  it("marks replacements", () => {
+    const router = createRouterMachine(routes);
+
+    router.actions.home.navigate("/articles/1", { replace: true });
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state === "article" ? snapshot.value.replace : null).toBe(true);
+  });
+
+  it("accepts options without replace", () => {
+    const router = createRouterMachine(routes);
+
+    router.actions.home.navigate("/articles/1", {});
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state === "article" ? snapshot.value.replace : null).toBe(false);
+  });
+
+  it("keeps the snapshot when the url does not change", () => {
+    const router = createRouterMachine(routes);
+    const before = router.getSnapshot();
+
+    router.actions.home.navigate("/");
+
+    expect(router.getSnapshot()).toBe(before);
+  });
+
+  it("syncs to an external url", () => {
+    const router = createRouterMachine(routes);
+
+    router.actions.home.sync("/articles/7");
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("7");
+  });
+
+  it("keeps the snapshot when sync repeats the url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/7");
+    const before = router.getSnapshot();
+
+    router.actions.article.sync("/articles/7");
+
+    expect(router.getSnapshot()).toBe(before);
+  });
+
+  it("falls back to notFound and leaves it again", () => {
+    const router = createRouterMachine(routes);
+
+    router.actions.home.navigate("/missing");
+
+    expect(router.getSnapshot().state).toBe("notFound");
+
+    router.actions.notFound.navigate("/");
+
+    expect(router.getSnapshot().state).toBe("home");
+  });
+
+  it("notifies attached users", async () => {
+    const router = createRouterMachine(routes);
+    const states: string[] = [];
+
+    router.attach((_initial, _signal) => (snapshot) => {
+      states.push(snapshot.state);
+    });
+
+    router.actions.home.navigate("/articles/1");
+    await flush();
+
+    expect(states).toEqual(["home", "article"]);
+  });
+
+  it("restarts when handlers for route values", async () => {
+    const router = createRouterMachine(routes);
+    const ids: string[] = [];
+    const signals: AbortSignal[] = [];
+
+    const detach = router.attach(
+      when("article", (value, _actions, signal) => {
+        ids.push(value.params.id);
+        signals.push(signal);
+      }),
+    );
+
+    router.actions.home.navigate("/articles/1");
+    await flush();
+    expect(ids).toEqual(["1"]);
+    expect(signals[0].aborted).toBe(false);
+
+    router.actions.article.navigate("/articles/2");
+    await flush();
+    expect(ids).toEqual(["1", "2"]);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+
+    router.actions.article.navigate("/");
+    await flush();
+    expect(signals[1].aborted).toBe(true);
+
+    detach();
+  });
+});

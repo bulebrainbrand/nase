@@ -54,7 +54,11 @@ export default defineConfig({
     },
   },
   test: {
-    projects: [createPackageProject("nase"), createPackageProject("jsx")],
+    projects: [
+      createPackageProject("nase"),
+      createPackageProject("jsx"),
+      createPackageProject("router"),
+    ],
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.ts"],

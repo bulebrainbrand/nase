@@ -1,0 +1,179 @@
+export type RouterRoutes = Record<string, string>;
+
+type ParamName<Path extends string> = Path extends `${string}/:${infer Name}/${infer Rest}`
+  ? Name | ParamName<`/${Rest}`>
+  : Path extends `${string}/:${infer Name}`
+    ? Name
+    : never;
+
+export type RouteParams<Path extends string> = {
+  readonly [K in ParamName<Path>]: string;
+};
+
+export type RouteValue<Path extends string> = {
+  readonly url: string;
+  readonly path: string;
+  readonly params: RouteParams<Path>;
+  readonly query: URLSearchParams;
+  readonly hash: string;
+  readonly replace: boolean;
+};
+
+export type NotFoundValue = {
+  readonly url: string;
+  readonly path: string;
+  readonly params: Record<never, never>;
+  readonly query: URLSearchParams;
+  readonly hash: string;
+  readonly replace: boolean;
+};
+
+export type RouterValues<R extends RouterRoutes> = {
+  [K in keyof R & string]: RouteValue<R[K]>;
+} & { notFound: NotFoundValue };
+
+export type RouterSnapshot<R extends RouterRoutes> =
+  | {
+      [K in keyof R & string]: {
+        readonly state: K;
+        readonly value: RouteValue<R[K]>;
+      };
+    }[keyof R & string]
+  | {
+      readonly state: "notFound";
+      readonly value: NotFoundValue;
+    };
+
+type RouteSegment =
+  | { readonly kind: "static"; readonly value: string }
+  | { readonly kind: "param"; readonly name: string };
+
+export type CompiledRoute = {
+  readonly name: string;
+  readonly segments: readonly RouteSegment[];
+  readonly staticCount: number;
+};
+
+type ParsedUrl = {
+  readonly path: string;
+  readonly search: string;
+  readonly hash: string;
+  readonly query: URLSearchParams;
+};
+
+export type ResolvedRoute = {
+  readonly state: string;
+  readonly value: {
+    readonly url: string;
+    readonly path: string;
+    readonly params: Record<string, string>;
+    readonly query: URLSearchParams;
+    readonly hash: string;
+    readonly replace: boolean;
+  };
+};
+
+function pathSegments(path: string): string[] {
+  return path.split("/").filter((segment) => segment.length > 0);
+}
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+function parseUrl(input: string): ParsedUrl {
+  const hashIndex = input.indexOf("#");
+  const hash = hashIndex === -1 ? "" : input.slice(hashIndex);
+  const withoutHash = hashIndex === -1 ? input : input.slice(0, hashIndex);
+  const queryIndex = withoutHash.indexOf("?");
+  const search = queryIndex === -1 ? "" : withoutHash.slice(queryIndex);
+  const rawPath = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
+  const path = rawPath === "" ? "/" : rawPath;
+  return { path, search, hash, query: new URLSearchParams(search) };
+}
+
+function compileRoute(name: string, pattern: string): CompiledRoute {
+  const segments = pathSegments(pattern).map<RouteSegment>((segment) =>
+    segment.startsWith(":")
+      ? { kind: "param", name: segment.slice(1) }
+      : { kind: "static", value: segment },
+  );
+  return {
+    name,
+    segments,
+    staticCount: segments.filter((segment) => segment.kind === "static").length,
+  };
+}
+
+export function compileRoutes<R extends RouterRoutes>(routes: R): CompiledRoute[] {
+  return Object.keys(routes)
+    .map((name) => compileRoute(name, routes[name]))
+    .sort((left, right) => right.staticCount - left.staticCount);
+}
+
+function matchSegments(
+  route: CompiledRoute,
+  segments: readonly string[],
+): Record<string, string> | null {
+  if (route.segments.length !== segments.length) {
+    return null;
+  }
+  const params: Record<string, string> = {};
+  for (let index = 0; index < route.segments.length; index += 1) {
+    const pattern = route.segments[index];
+    const segment = segments[index];
+    if (pattern.kind === "static") {
+      if (pattern.value !== segment) {
+        return null;
+      }
+    } else {
+      params[pattern.name] = segment;
+    }
+  }
+  return params;
+}
+
+export function resolveRoute(
+  compiled: readonly CompiledRoute[],
+  url: string,
+  replace: boolean,
+): ResolvedRoute {
+  const parsed = parseUrl(url);
+  const normalizedUrl = `${parsed.path}${parsed.search}${parsed.hash}`;
+  const segments = pathSegments(parsed.path).map(decodeSegment);
+  for (const route of compiled) {
+    const params = matchSegments(route, segments);
+    if (params) {
+      return {
+        state: route.name,
+        value: {
+          url: normalizedUrl,
+          path: parsed.path,
+          params,
+          query: parsed.query,
+          hash: parsed.hash,
+          replace,
+        },
+      };
+    }
+  }
+  return {
+    state: "notFound",
+    value: {
+      url: normalizedUrl,
+      path: parsed.path,
+      params: {},
+      query: parsed.query,
+      hash: parsed.hash,
+      replace,
+    },
+  };
+}
+
+export function matchRoute<R extends RouterRoutes>(routes: R, url: string): RouterSnapshot<R> {
+  return resolveRoute(compileRoutes(routes), url, false) as RouterSnapshot<R>;
+}
