@@ -49,6 +49,39 @@ describe("vdom", () => {
     expect(noKey.key).toBeUndefined();
   });
 
+  it("passes raw children to function components", () => {
+    const seen: unknown[] = [];
+    const Component = (props: { children?: unknown }) => {
+      seen.push(props.children);
+      return h("div");
+    };
+    mountIn(h(Component, null, "one", "two"));
+    mountIn(h(Component, { children: "from props" }));
+
+    expect(seen).toEqual([["one", "two"], "from props"]);
+  });
+
+  it("unwraps a single render prop child for function components", () => {
+    const Component = (props: { children: (value: number) => VNode }) => props.children(1);
+    const container = mountIn(h(Component, null, (value: number) => h("span", null, value)));
+
+    expect(container.textContent).toBe("1");
+  });
+
+  it("preserves keys on function components", () => {
+    const Component = () => h("div");
+
+    expect(h(Component, { key: "item" }).key).toBe("item");
+    expect(h(Component, { key: 2 }).key).toBe(2);
+    expect(h(Component).key).toBeUndefined();
+  });
+
+  it("ignores render prop children on elements", () => {
+    const container = mountIn(h("div", null, () => h("span", null, "ignored")));
+
+    expect(container.querySelector("div")?.childNodes.length).toBe(0);
+  });
+
   it("mounts and patches manual text nodes without nodeValue", () => {
     const prev: VNode = { type: "#text", props: {}, children: [] };
     const container = document.createElement("div");
