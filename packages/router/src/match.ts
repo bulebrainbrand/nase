@@ -32,6 +32,11 @@ export type RouterValues<R extends RouterRoutes> = {
   [K in keyof R & string]: RouteValue<R[K]>;
 } & { notFound: NotFoundValue };
 
+export type RouteValueFor<
+  R extends RouterRoutes,
+  K extends (keyof R & string) | "notFound",
+> = RouterValues<R>[K];
+
 export type RouterSnapshot<R extends RouterRoutes> =
   | {
       [K in keyof R & string]: {
