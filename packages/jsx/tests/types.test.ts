@@ -5,6 +5,8 @@ import {
   createWhen,
   createWhenAny,
   type MountOf,
+  type RenderOf,
+  type SnapshotOf,
   type WhenAnyOf,
   type WhenOf,
 } from "../src/renderUser";
@@ -93,5 +95,29 @@ describe("mount type utilities", () => {
     mount(Panel({ Mount: createMount(definition.spawn()), label: "panel" }), container);
 
     expect(container.textContent).toBe("panel:idle:0");
+  });
+
+  it("derives render snapshot types from a definition or machine", () => {
+    const machine = definition.spawn();
+    const combined = combine(machine, definition.spawn());
+
+    function Panel(props: SnapshotOf<typeof definition>): VNode {
+      expectTypeOf(props.state).toEqualTypeOf<"idle" | "active">();
+      expectTypeOf(props.value).toEqualTypeOf<number>();
+      return h("p", null, props.state);
+    }
+    const RenderPanel: RenderOf<typeof definition> = (props) => {
+      expectTypeOf(props.state).toEqualTypeOf<"idle" | "active">();
+      return h("p", null, props.state);
+    };
+    const MachineRender: RenderOf<typeof machine> = (props) => h("p", null, props.state);
+    expectTypeOf<SnapshotOf<typeof combined>["state"][0]>().toEqualTypeOf<"idle" | "active">();
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mount(createMount(machine)({ render: Panel }), container);
+    expect(container.textContent).toBe("idle");
+    expectTypeOf(MachineRender).not.toBeAny();
+    expectTypeOf(RenderPanel).not.toBeAny();
   });
 });

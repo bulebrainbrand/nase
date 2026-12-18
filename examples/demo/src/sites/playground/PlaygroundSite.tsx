@@ -1,5 +1,5 @@
-import { defineMachine, type Snapshot, type SnapshotWithActions } from "nase";
-import { createMount, h, type VNode } from "@nase/jsx";
+import { defineMachine } from "nase";
+import { createMount, h, type SnapshotOf, type VNode } from "@nase/jsx";
 
 type CounterValues = {
   counting: { count: number };
@@ -65,12 +65,7 @@ const plans: Array<{ id: Plan; label: string }> = [
   { id: "team", label: "Team" },
 ];
 
-function CounterPanel(
-  props: SnapshotWithActions<
-    Snapshot<CounterValues>,
-    ReturnType<typeof counterDefinition.spawn>["actions"]
-  >,
-): VNode {
+function CounterPanel(props: SnapshotOf<typeof counterDefinition>): VNode {
   return (
     <section class="panel" data-panel="counter">
       <h2>Counter</h2>
@@ -92,12 +87,7 @@ function CounterPanel(
   );
 }
 
-function WizardPanel(
-  props: SnapshotWithActions<
-    Snapshot<WizardValues>,
-    ReturnType<typeof wizardDefinition.spawn>["actions"]
-  >,
-): VNode {
+function WizardPanel(props: SnapshotOf<typeof wizardDefinition>): VNode {
   return (
     <section class="panel" data-panel="wizard">
       <h2>Form wizard</h2>

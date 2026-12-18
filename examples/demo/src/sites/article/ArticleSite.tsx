@@ -1,5 +1,13 @@
-import { combine, defineMachine, when, type Snapshot, type SnapshotWithActions } from "nase";
-import { createMount, createWhen, createWhenAny, h, type MountOf, type VNode } from "@nase/jsx";
+import { combine, defineMachine, when } from "nase";
+import {
+  createMount,
+  createWhen,
+  createWhenAny,
+  h,
+  type MountOf,
+  type SnapshotOf,
+  type VNode,
+} from "@nase/jsx";
 
 type FetchValues = {
   idle: void;
@@ -107,12 +115,7 @@ function CodeBlock(props: {
   );
 }
 
-function FetchPanel(
-  props: SnapshotWithActions<
-    Snapshot<FetchValues>,
-    ReturnType<typeof fetchDefinition.spawn>["actions"]
-  >,
-): VNode {
+function FetchPanel(props: SnapshotOf<typeof fetchDefinition>): VNode {
   return (
     <section class="panel" data-panel="fetch">
       <h2>fetchMachine</h2>
@@ -141,9 +144,7 @@ type StatusMachine = ReturnType<
   typeof combine<ReturnType<typeof fetchDefinition.spawn>, ReturnType<typeof langDefinition.spawn>>
 >;
 
-function StatusPanel(
-  props: SnapshotWithActions<ReturnType<StatusMachine["getSnapshot"]>, StatusMachine["actions"]>,
-): VNode {
+function StatusPanel(props: SnapshotOf<StatusMachine>): VNode {
   const fetchValue = props.value[0];
   const url =
     props.state[0] === "pending" && fetchValue && "url" in fetchValue ? fetchValue.url : "none";
