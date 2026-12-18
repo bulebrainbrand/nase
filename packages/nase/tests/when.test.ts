@@ -322,9 +322,11 @@ describe("whenAny", () => {
   it("stops when leaving matching states and guards stale actions", async () => {
     const machine = fetchDefinition.spawn();
     const captured: { reset?: () => void } = {};
+    const signals: AbortSignal[] = [];
 
     machine.attach(
-      whenAny(["pending", "failed"], (snapshot) => {
+      whenAny(["pending", "failed"], (snapshot, signal) => {
+        signals.push(signal);
         if (snapshot.state === "pending") {
           snapshot.actions.fail(new Error("boom"));
         } else if (snapshot.state === "failed") {
@@ -337,10 +339,13 @@ describe("whenAny", () => {
     await flush();
     await flush();
     expect(machine.getSnapshot().state).toBe("failed");
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
 
     machine.actions.failed.reset();
     await flush();
     expect(machine.getSnapshot().state).toBe("idle");
+    expect(signals[1].aborted).toBe(true);
 
     captured.reset?.();
     expect(machine.getSnapshot().state).toBe("idle");
@@ -357,7 +362,10 @@ describe("whenAny", () => {
     const base = new AbortController();
     const actions = { succeed: vi.fn(), fail: vi.fn(), reload: vi.fn(), reset: vi.fn() };
     const pending = { state: "pending", value: { url: "/a" }, actions } as Presented;
+    const addAbortListener = vi.spyOn(base.signal, "addEventListener");
     const update = user(pending, base.signal);
+
+    expect(addAbortListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
 
     update(pending);
     update(pending);
@@ -367,5 +375,63 @@ describe("whenAny", () => {
 
     base.abort();
     expect(firstSignal.aborted).toBe(true);
+  });
+
+  it("restarts on state change between matching states even when the value is identical", async () => {
+    type ToggleValues = { idle: null; a: null; b: null };
+    const toggle = defineMachine<ToggleValues>()({
+      initial: { state: "idle", value: null },
+      transitions: {
+        idle: {
+          start: (): Snapshot<ToggleValues> => ({ state: "a", value: null }),
+        },
+        a: {
+          next: (): Snapshot<ToggleValues> => ({ state: "b", value: null }),
+        },
+        b: {
+          stop: (): Snapshot<ToggleValues> => ({ state: "idle", value: null }),
+        },
+      },
+    }).spawn();
+    const seen: Array<{ state: string; signal: AbortSignal }> = [];
+
+    toggle.attach(
+      whenAny(["a", "b"], (snapshot, signal) => {
+        seen.push({ state: snapshot.state, signal });
+      }),
+    );
+
+    toggle.actions.idle.start();
+    await flush();
+    expect(seen.map((run) => run.state)).toEqual(["a"]);
+
+    toggle.actions.a.next();
+    await flush();
+    expect(seen.map((run) => run.state)).toEqual(["a", "b"]);
+    expect(seen[0].signal.aborted).toBe(true);
+    expect(seen[1].signal.aborted).toBe(false);
+
+    toggle.actions.b.stop();
+    await flush();
+    expect(seen[1].signal.aborted).toBe(true);
+  });
+
+  it("restarts on re-entry when the same state and value repeat a previous run", async () => {
+    const machine = fetchDefinition.spawn();
+    const handler = vi.fn();
+    machine.attach(whenAny(["pending", "failed"], handler));
+
+    machine.actions.idle.fetch("/a");
+    await flush();
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    machine.actions.pending.succeed({ title: "a" });
+    await flush();
+    machine.actions.success.reset();
+    await flush();
+
+    machine.actions.idle.fetch("/a");
+    await flush();
+    expect(handler).toHaveBeenCalledTimes(2);
   });
 });
