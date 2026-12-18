@@ -1,5 +1,5 @@
 import { combine, defineMachine, when, type Snapshot, type SnapshotWithActions } from "nase";
-import { createMount, createWhen, createWhenAny, h, type VNode } from "@nase/jsx";
+import { createMount, createWhen, createWhenAny, h, type MountOf, type VNode } from "@nase/jsx";
 
 type FetchValues = {
   idle: void;
@@ -87,6 +87,75 @@ function attachFetchUser(
   );
 }
 
+function CodeBlock(props: {
+  LangMount: MountOf<typeof langDefinition>;
+  title: string;
+  js: string;
+  ts: string;
+}): VNode {
+  return (
+    <div class="code-block">
+      <div class="code-title">{props.title}</div>
+      <props.LangMount
+        render={({ state }) => (
+          <pre data-lang={state}>
+            <code>{state === "js" ? props.js : props.ts}</code>
+          </pre>
+        )}
+      />
+    </div>
+  );
+}
+
+function FetchPanel(
+  props: SnapshotWithActions<
+    Snapshot<FetchValues>,
+    ReturnType<typeof fetchDefinition.spawn>["actions"]
+  >,
+): VNode {
+  return (
+    <section class="panel" data-panel="fetch">
+      <h2>fetchMachine</h2>
+      <p data-fetch-state={props.state}>{props.state}</p>
+      <button
+        type="button"
+        data-action="fetch"
+        disabled={props.state !== "idle"}
+        onClick={() => {
+          if (props.state === "idle") {
+            props.actions.fetch("/demo-data.json");
+          }
+        }}
+      >
+        Fetch data
+      </button>
+      {props.state === "success" ? (
+        <pre data-fetch-data>{JSON.stringify(props.value.data, null, 2)}</pre>
+      ) : null}
+      {props.state === "failed" ? <pre data-fetch-error>{String(props.value.error)}</pre> : null}
+    </section>
+  );
+}
+
+type StatusMachine = ReturnType<
+  typeof combine<ReturnType<typeof fetchDefinition.spawn>, ReturnType<typeof langDefinition.spawn>>
+>;
+
+function StatusPanel(
+  props: SnapshotWithActions<ReturnType<StatusMachine["getSnapshot"]>, StatusMachine["actions"]>,
+): VNode {
+  const fetchValue = props.value[0];
+  const url =
+    props.state[0] === "pending" && fetchValue && "url" in fetchValue ? fetchValue.url : "none";
+  return (
+    <section class="panel" data-panel="status">
+      <h2>combine</h2>
+      <p data-status>{`fetch=${props.state[0]} lang=${props.state[1]}`}</p>
+      <p data-status-url>{`url=${url}`}</p>
+    </section>
+  );
+}
+
 export function articleSite(signal: AbortSignal): () => VNode {
   const fetchMachine = fetchDefinition.spawn();
   const langMachine = langDefinition.spawn();
@@ -97,65 +166,6 @@ export function articleSite(signal: AbortSignal): () => VNode {
   const FetchWhenAny = createWhenAny(fetchMachine);
   const StatusMount = createMount(statusMachine);
   attachFetchUser(fetchMachine, signal);
-
-  function CodeBlock(props: { title: string; js: string; ts: string }): VNode {
-    return (
-      <div class="code-block">
-        <div class="code-title">{props.title}</div>
-        <LangMount
-          render={({ state }) => (
-            <pre data-lang={state}>
-              <code>{state === "js" ? props.js : props.ts}</code>
-            </pre>
-          )}
-        />
-      </div>
-    );
-  }
-
-  function FetchPanel(
-    props: SnapshotWithActions<Snapshot<FetchValues>, typeof fetchMachine.actions>,
-  ): VNode {
-    return (
-      <section class="panel" data-panel="fetch">
-        <h2>fetchMachine</h2>
-        <p data-fetch-state={props.state}>{props.state}</p>
-        <button
-          type="button"
-          data-action="fetch"
-          disabled={props.state !== "idle"}
-          onClick={() => {
-            if (props.state === "idle") {
-              props.actions.fetch("/demo-data.json");
-            }
-          }}
-        >
-          Fetch data
-        </button>
-        {props.state === "success" ? (
-          <pre data-fetch-data>{JSON.stringify(props.value.data, null, 2)}</pre>
-        ) : null}
-        {props.state === "failed" ? <pre data-fetch-error>{String(props.value.error)}</pre> : null}
-      </section>
-    );
-  }
-
-  function StatusPanel(
-    props: SnapshotWithActions<
-      ReturnType<typeof statusMachine.getSnapshot>,
-      typeof statusMachine.actions
-    >,
-  ): VNode {
-    const fetchSnapshot = fetchMachine.getSnapshot();
-    const url = fetchSnapshot.state === "pending" ? fetchSnapshot.value.url : "none";
-    return (
-      <section class="panel" data-panel="status">
-        <h2>combine</h2>
-        <p data-status>{`fetch=${props.state[0]} lang=${props.state[1]}`}</p>
-        <p data-status-url>{`url=${url}`}</p>
-      </section>
-    );
-  }
 
   return () => (
     <section class="site" data-site="article">
@@ -181,7 +191,12 @@ export function articleSite(signal: AbortSignal): () => VNode {
         <div class="layout">
           <section class="article">
             {snippets.map((snippet) => (
-              <CodeBlock title={snippet.title} js={snippet.js} ts={snippet.ts} />
+              <CodeBlock
+                LangMount={LangMount}
+                title={snippet.title}
+                js={snippet.js}
+                ts={snippet.ts}
+              />
             ))}
           </section>
           <aside class="sidebar">
