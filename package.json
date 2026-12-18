@@ -6,7 +6,8 @@
   "license": "MIT",
   "author": "",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "packages/jsx-adapter/*"
   ],
   "type": "module",
   "scripts": {

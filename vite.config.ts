@@ -21,11 +21,16 @@ export default defineConfig({
     },
   },
   test: {
-    projects: ["./packages/nase", "./packages/jsx", "./packages/router"],
+    projects: [
+      "./packages/nase",
+      "./packages/jsx",
+      "./packages/router",
+      "./packages/jsx-adapter/shiki",
+    ],
     coverage: {
       provider: "v8",
-      include: ["packages/*/src/**/*.ts"],
-      exclude: ["packages/*/src/**/*.d.ts"],
+      include: ["packages/*/src/**/*.ts", "packages/jsx-adapter/*/src/**/*.ts"],
+      exclude: ["packages/*/src/**/*.d.ts", "packages/jsx-adapter/*/src/**/*.d.ts"],
       reporter: ["text", "html"],
       thresholds: {
         lines: 100,
@@ -36,7 +41,7 @@ export default defineConfig({
     },
   },
   pack: {
-    workspace: ["packages/*"],
+    workspace: ["packages/*", "packages/jsx-adapter/*"],
     format: ["esm"],
     dts: true,
     platform: "neutral",
