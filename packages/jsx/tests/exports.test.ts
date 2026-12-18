@@ -6,8 +6,10 @@ describe("public exports", () => {
     expect(Object.keys(jsx).sort()).toEqual([
       "Fragment",
       "Mount",
+      "When",
       "createMount",
       "createRenderUser",
+      "createWhen",
       "h",
       "mount",
       "patch",
