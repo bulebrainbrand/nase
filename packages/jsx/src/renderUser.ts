@@ -1,4 +1,12 @@
-import type { Machine, SnapshotLike, SnapshotWithActions, User } from "nase";
+import type {
+  ActionsByState,
+  Machine,
+  MachineFactory,
+  Snapshot,
+  SnapshotLike,
+  SnapshotWithActions,
+  User,
+} from "nase";
 import { h, mount, patch, unmount, type VNode } from "./vdom";
 
 function createRenderBinding<SnapshotType extends SnapshotLike, A>(
@@ -356,3 +364,27 @@ export function createWhenAny<SnapshotType extends SnapshotLike, A>(
 ) => VNode {
   return (props) => WhenAny({ ...props, machine });
 }
+
+type MachineOf<T> =
+  T extends MachineFactory<infer V, infer Tr>
+    ? Machine<Snapshot<V>, ActionsByState<V, Tr>>
+    : T extends Machine<infer S, infer A>
+      ? Machine<S, A>
+      : never;
+
+export type MountOf<T> =
+  MachineOf<T> extends Machine<infer S, infer A> ? (props: MountContent<S, A>) => VNode : never;
+
+export type WhenOf<T> =
+  MachineOf<T> extends Machine<infer S, infer A>
+    ? <St extends S["state"] & string>(
+        props: { readonly state: St } & WhenContent<S, A, St>,
+      ) => VNode
+    : never;
+
+export type WhenAnyOf<T> =
+  MachineOf<T> extends Machine<infer S, infer A>
+    ? <St extends S["state"] & string>(
+        props: { readonly states: readonly St[] } & WhenAnyContent<S, A, St>,
+      ) => VNode
+    : never;
