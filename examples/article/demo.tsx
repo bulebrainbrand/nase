@@ -159,13 +159,13 @@ function CodeBlock(props: { title: string; js: string; ts: string }): VNode {
   return (
     <div class="code-block">
       <div class="code-title">{props.title}</div>
-      <LangMount>
-        {({ state }) => (
+      <LangMount
+        render={({ state }) => (
           <pre data-lang={state}>
             <code>{state === "js" ? props.js : props.ts}</code>
           </pre>
         )}
-      </LangMount>
+      />
     </div>
   );
 }
@@ -233,7 +233,7 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
           >
             Toggle theme
           </button>
-          <ThemeMount>{({ state }) => <span data-theme-label>{state}</span>}</ThemeMount>
+          <ThemeMount render={({ state }) => <span data-theme-label>{state}</span>} />
           <button
             type="button"
             data-action="lang"
@@ -241,7 +241,7 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
           >
             Toggle language
           </button>
-          <LangMount>{({ state }) => <span data-lang-label>{state}</span>}</LangMount>
+          <LangMount render={({ state }) => <span data-lang-label>{state}</span>} />
         </div>
       </header>
       <main class="layout">
@@ -254,22 +254,24 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
           <FetchMount render={FetchPanel} />
           <section class="panel" data-panel="quick-fetch">
             <h2>state-scoped actions</h2>
-            <FetchMount>{({ state }) => <p data-quick-state>{state}</p>}</FetchMount>
-            <FetchWhen state="idle">
-              {(_value, actions) => (
+            <FetchMount render={({ state }) => <p data-quick-state>{state}</p>} />
+            <FetchWhen
+              state="idle"
+              render={(_value, actions) => (
                 <button type="button" onClick={() => actions.fetch("/demo-data.json")}>
                   Quick fetch
                 </button>
               )}
-            </FetchWhen>
-            <FetchWhen state="pending">{(value) => <p>{`Loading ${value.url}...`}</p>}</FetchWhen>
-            <FetchWhenAny states={["success", "failed"]}>
-              {(snapshot) => (
+            />
+            <FetchWhen state="pending" render={(value) => <p>{`Loading ${value.url}...`}</p>} />
+            <FetchWhenAny
+              states={["success", "failed"]}
+              render={(snapshot) => (
                 <button type="button" onClick={() => snapshot.actions.reset()}>
                   Reset
                 </button>
               )}
-            </FetchWhenAny>
+            />
           </section>
           <StatusMount render={StatusPanel} />
         </aside>

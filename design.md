@@ -242,22 +242,36 @@ export function createRenderUser<SnapshotType extends SnapshotLike, A>(
 }
 ```
 
-`<Mount>` コンポーネントは `onMount` を使って実装する：
+`<Mount>` / `<When>` / `<WhenAny>` は `onMount` を使って実装する。中身の渡し方は2形式ある：
+
+- `render` prop（一段形式）: snapshotのたびに呼ばれる描画関数。単純な表示用。
+- `children`（二段形式）: `User` と同じ `(initial, signal) => render関数` の形。外側関数は寿命の開始時に一度だけ呼ばれ、クロージャでローカルなMachineや購読を保持できる。`signal` は寿命の終了時にabortされる。
+
 ```tsx
-export function Mount<SnapshotType extends SnapshotLike, A>(props: {
-  machine: Machine<SnapshotType, A>;
-  render: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
-}): VNode {
-  return h('div', {
-    style: 'display: contents',
-    onMount: (el: HTMLElement, signal: AbortSignal) => {
-      const user = createRenderUser(el, props.render);
-      props.machine.attach(user, signal);
-    },
-  });
-}
+<Mount machine={langMachine} render={({ state }) => <span>{state}</span>} />
+
+<Mount machine={router}>
+  {(initial, signal) => {
+    const local = localDefinition.spawn();
+    local.attach(localUser, signal);
+    return (snapshot) => <View snapshot={snapshot} local={local} />;
+  }}
+</Mount>
+
+<When machine={router} state="article">
+  {(initial, signal) => {
+    const site = createSite(signal);
+    return (value) => site(value);
+  }}
+</When>
 ```
-> **注意**: 親コンポーネントが再描画されても `<Mount>` の型と位置（または `key`）が同じであれば、`patch` 時に `onMount` を再実行せず既存の `User` インスタンスを維持すること。`onPatch` で最新の `render` / `children` を受け取り、最後のsnapshotで即座に再描画する。`machine` propが変わった場合は旧Machineからdetachし、新しいMachineへattachしてその現在のsnapshotを即座に描画する。
+
+- `Mount` の外側関数はmount時に一度だけ呼ばれ、`signal` はunmount時にabortされる。
+- `When` の外側関数は対象stateに入ったときに一度だけ呼ばれ、stateを離れるとabortされる。同じstateのままvalueが変わっても呼び直さない。`initial` は入場時点の `{ state, value, actions }`。
+- `WhenAny` の外側関数は対象state集合に入ったときに一度だけ呼ばれ、集合内を移動しても呼び直さず、集合を出るとabortされる。
+- router向けには `defineWhenTag(router)` があり、サイトごとの寿命を `When` の二段形式で作れる。
+
+> **注意**: 親コンポーネントが再描画されても `<Mount>` の型と位置（または `key`）が同じであれば、`patch` 時に `onMount` を再実行せず既存の `User` インスタンスを維持すること。`render` は `onPatch` で最新の関数を受け取り、最後のsnapshotで即座に再描画する。`children` の外側関数は寿命が続く間は呼び直さない（作り直したい場合は `key` を変える）。`machine` propが変わった場合は旧signalをabortして旧Machineからdetachし、新しいMachineのinitialで外側関数を呼び直して現在のsnapshotを即座に描画する。
 
 ---
 

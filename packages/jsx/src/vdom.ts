@@ -1,4 +1,4 @@
-export type VNodeRenderProp = (snapshot: any) => VNode;
+export type VNodeRenderProp = (...args: any[]) => any;
 
 export type VNodeChild =
   | VNode

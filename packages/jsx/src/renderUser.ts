@@ -25,172 +25,83 @@ function createRenderBinding<SnapshotType extends SnapshotLike, A>(
     };
     return updateSnapshot;
   };
-  return {
-    user,
-    rerender: (snapshot: SnapshotWithActions<SnapshotType, A>) => {
-      updateSnapshot!(snapshot);
-    },
-  };
+  return user;
 }
 
 export function createRenderUser<SnapshotType extends SnapshotLike, A>(
   container: HTMLElement,
   Component: (props: SnapshotWithActions<SnapshotType, A>) => VNode,
 ): User<SnapshotType, A> {
-  return createRenderBinding(container, Component).user;
+  return createRenderBinding(container, Component);
 }
 
-export type MountContent<SnapshotType extends SnapshotLike, A> =
-  | {
-      readonly render: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
-      readonly children?: never;
-    }
-  | {
-      readonly render?: never;
-      readonly children: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
-    };
+type SnapshotRenderFn = (snapshot: any) => VNode;
+type SnapshotSetupFn = (initial: any, signal: AbortSignal) => SnapshotRenderFn;
 
-export type MountProps<SnapshotType extends SnapshotLike, A> = {
-  readonly machine: Machine<SnapshotType, A>;
-} & MountContent<SnapshotType, A>;
+type NormalizedContent =
+  | { readonly kind: "render"; readonly render: SnapshotRenderFn }
+  | { readonly kind: "children"; readonly setup: SnapshotSetupFn };
 
-type MountedContent = (snapshot: any) => VNode;
-
-type MountedRecord = {
+type ScopedRecord = {
   machine: Machine<any, any>;
-  content: MountedContent;
+  content: NormalizedContent;
+  renderFn: SnapshotRenderFn | null;
+  scope: AbortController | null;
   signal: AbortSignal;
   user: User<any, any>;
   detach: () => void;
   lastSnapshot: any;
   rerender: (snapshot: any) => void;
+  matches: (record: ScopedRecord, state: unknown) => boolean;
 };
 
-const mountedRecords = new WeakMap<HTMLElement, MountedRecord>();
-
-export function Mount<SnapshotType extends SnapshotLike, A>(
-  props: MountProps<SnapshotType, A>,
-): VNode {
-  const content = (props.render ?? props.children) as MountedContent;
-  return h("div", {
-    style: "display: contents",
-    onMount: (el: HTMLElement, signal: AbortSignal) => {
-      let record!: MountedRecord;
-      const binding = createRenderBinding(el, (snapshot: any) => {
-        record.lastSnapshot = snapshot;
-        return record.content(snapshot);
-      });
-      record = {
-        machine: props.machine as Machine<any, any>,
-        content,
-        signal,
-        user: binding.user as User<any, any>,
-        detach: null as unknown as () => void,
-        lastSnapshot: null,
-        rerender: binding.rerender as (snapshot: any) => void,
-      };
-      mountedRecords.set(el, record);
-      signal.addEventListener(
-        "abort",
-        () => {
-          mountedRecords.delete(el);
-        },
-        { once: true },
-      );
-      record.detach = props.machine.attach(binding.user as User<SnapshotType, A>, signal);
-    },
-    onPatch: (el: HTMLElement) => {
-      const record = mountedRecords.get(el)!;
-      record.content = content;
-      if (record.machine !== props.machine) {
-        record.detach();
-        record.machine = props.machine as Machine<any, any>;
-        record.detach = props.machine.attach(record.user, record.signal);
-      } else {
-        record.rerender(record.lastSnapshot);
-      }
-    },
-  });
+function stopScope(record: ScopedRecord): void {
+  if (record.scope) {
+    record.scope.abort();
+    record.scope = null;
+    record.renderFn = null;
+  }
 }
 
-export function createMount<SnapshotType extends SnapshotLike, A>(
-  machine: Machine<SnapshotType, A>,
-): (props: MountContent<SnapshotType, A>) => VNode {
-  return (props) => Mount({ ...props, machine });
+function startScope(record: ScopedRecord, initial: any): void {
+  const content = record.content as Extract<NormalizedContent, { kind: "children" }>;
+  const scope = new AbortController();
+  let renderFn: SnapshotRenderFn;
+  try {
+    renderFn = content.setup(initial, scope.signal);
+  } catch (error) {
+    scope.abort();
+    throw error;
+  }
+  record.scope = scope;
+  record.renderFn = renderFn;
 }
 
-type SnapshotAt<SnapshotType extends SnapshotLike, S extends SnapshotType["state"]> = Extract<
-  SnapshotType,
-  { state: S }
->;
-
-type ScopeAt<
-  SnapshotType extends SnapshotLike,
-  A,
-  S extends SnapshotType["state"],
-> = SnapshotWithActions<SnapshotAt<SnapshotType, S>, A>;
-
-export type WhenContent<SnapshotType extends SnapshotLike, A, S extends SnapshotType["state"]> =
-  | {
-      readonly render: (
-        value: ScopeAt<SnapshotType, A, S>["value"],
-        actions: ScopeAt<SnapshotType, A, S>["actions"],
-      ) => VNode;
-      readonly children?: never;
-    }
-  | {
-      readonly render?: never;
-      readonly children: (
-        value: ScopeAt<SnapshotType, A, S>["value"],
-        actions: ScopeAt<SnapshotType, A, S>["actions"],
-      ) => VNode;
-    };
-
-export type WhenProps<SnapshotType extends SnapshotLike, A, S extends SnapshotType["state"]> = {
-  readonly machine: Machine<SnapshotType, A>;
-  readonly state: S;
-} & WhenContent<SnapshotType, A, S>;
-
-type WhenContentFn = (value: any, actions: any) => VNode;
-
-type WhenRecord = {
-  machine: Machine<any, any>;
-  state: unknown;
-  content: WhenContentFn;
-  signal: AbortSignal;
-  user: User<any, any>;
-  detach: () => void;
-  lastSnapshot: any;
-  rerender: (snapshot: any) => void;
-};
-
-const whenRecords = new WeakMap<HTMLElement, WhenRecord>();
-
-function createWhenBinding(
-  container: HTMLElement,
-  matches: (state: unknown) => boolean,
-  renderContent: (snapshot: any) => VNode,
-  onSnapshot: (snapshot: any) => void,
-) {
+function createScopedBinding(container: HTMLElement, record: ScopedRecord) {
   let prevVNode: VNode | null = null;
   let updateSnapshot: ((snapshot: any) => void) | null = null;
   const user: User<any, any> = (_initial, signal) => {
     signal.addEventListener("abort", () => {
+      stopScope(record);
       if (prevVNode) {
         unmount(prevVNode);
         prevVNode = null;
       }
     });
     updateSnapshot = (snapshot) => {
-      onSnapshot(snapshot);
-      if (!matches(snapshot.state)) {
+      record.lastSnapshot = snapshot;
+      if (!record.matches(record, snapshot.state)) {
+        stopScope(record);
         if (prevVNode) {
           unmount(prevVNode);
           prevVNode = null;
         }
         return;
       }
-      const nextVNode = renderContent(snapshot);
+      if (record.content.kind === "children" && !record.scope) {
+        startScope(record, snapshot);
+      }
+      const nextVNode = record.renderFn!(snapshot);
       if (!prevVNode) {
         mount(nextVNode, container);
       } else {
@@ -208,50 +119,68 @@ function createWhenBinding(
   };
 }
 
-export function When<SnapshotType extends SnapshotLike, A, const S extends SnapshotType["state"]>(
-  props: WhenProps<SnapshotType, A, S>,
+function applyContent(record: ScopedRecord, content: NormalizedContent): void {
+  if (content.kind === "render") {
+    if (record.content.kind === "children") {
+      stopScope(record);
+    }
+    record.content = content;
+    record.renderFn = content.render;
+    return;
+  }
+  if (!record.scope) {
+    record.content = content;
+    record.renderFn = null;
+  }
+}
+
+function scopedVNode(
+  records: WeakMap<HTMLElement, ScopedRecord>,
+  machine: Machine<any, any>,
+  content: NormalizedContent,
+  matches: (record: ScopedRecord, state: unknown) => boolean,
+  updateRecord: (record: ScopedRecord) => void,
 ): VNode {
-  const content = (props.render ?? props.children) as WhenContentFn;
   return h("div", {
     style: "display: contents",
     onMount: (el: HTMLElement, signal: AbortSignal) => {
-      let record!: WhenRecord;
-      const binding = createWhenBinding(
-        el,
-        (state) => state === record.state,
-        (snapshot) => record.content(snapshot.value, snapshot.actions),
-        (snapshot) => {
-          record.lastSnapshot = snapshot;
-        },
-      );
-      record = {
-        machine: props.machine as Machine<any, any>,
-        state: props.state,
+      const record: ScopedRecord = {
+        machine,
         content,
+        renderFn: content.kind === "render" ? content.render : null,
+        scope: null,
         signal,
-        user: binding.user,
+        user: null as unknown as User<any, any>,
         detach: null as unknown as () => void,
         lastSnapshot: null,
-        rerender: binding.rerender,
+        rerender: null as unknown as (snapshot: any) => void,
+        matches,
       };
-      whenRecords.set(el, record);
+      const binding = createScopedBinding(el, record);
+      record.user = binding.user;
+      record.rerender = binding.rerender;
+      records.set(el, record);
+      updateRecord(record);
       signal.addEventListener(
         "abort",
         () => {
-          whenRecords.delete(el);
+          records.delete(el);
         },
         { once: true },
       );
-      record.detach = props.machine.attach(binding.user as User<SnapshotType, A>, signal);
+      record.detach = machine.attach(binding.user, signal);
     },
     onPatch: (el: HTMLElement) => {
-      const record = whenRecords.get(el)!;
-      record.content = content;
-      record.state = props.state;
-      if (record.machine !== props.machine) {
+      const record = records.get(el)!;
+      updateRecord(record);
+      if (record.scope && !record.matches(record, record.lastSnapshot.state)) {
+        stopScope(record);
+      }
+      applyContent(record, content);
+      if (record.machine !== machine) {
         record.detach();
-        record.machine = props.machine as Machine<any, any>;
-        record.detach = props.machine.attach(record.user, record.signal);
+        record.machine = machine;
+        record.detach = machine.attach(record.user, record.signal);
       } else {
         record.rerender(record.lastSnapshot);
       }
@@ -259,100 +188,170 @@ export function When<SnapshotType extends SnapshotLike, A, const S extends Snaps
   });
 }
 
+export type MountContent<SnapshotType extends SnapshotLike, A> =
+  | {
+      readonly render: (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
+      readonly children?: never;
+    }
+  | {
+      readonly render?: never;
+      readonly children: (
+        initial: SnapshotWithActions<SnapshotType, A>,
+        signal: AbortSignal,
+      ) => (snapshot: SnapshotWithActions<SnapshotType, A>) => VNode;
+    };
+
+export type MountProps<SnapshotType extends SnapshotLike, A> = {
+  readonly machine: Machine<SnapshotType, A>;
+} & MountContent<SnapshotType, A>;
+
+const mountedRecords = new WeakMap<HTMLElement, ScopedRecord>();
+
+export function Mount<SnapshotType extends SnapshotLike, A>(
+  props: MountProps<SnapshotType, A>,
+): VNode {
+  const content: NormalizedContent = props.render
+    ? { kind: "render", render: props.render as SnapshotRenderFn }
+    : { kind: "children", setup: props.children as SnapshotSetupFn };
+  return scopedVNode(
+    mountedRecords,
+    props.machine as Machine<any, any>,
+    content,
+    () => true,
+    () => {},
+  );
+}
+
+export function createMount<SnapshotType extends SnapshotLike, A>(
+  machine: Machine<SnapshotType, A>,
+): (props: MountContent<SnapshotType, A>) => VNode {
+  return (props) => Mount({ ...props, machine });
+}
+
+type SnapshotAt<SnapshotType extends SnapshotLike, S extends string> = Extract<
+  SnapshotType,
+  { state: S }
+>;
+
+type ScopeAt<SnapshotType extends SnapshotLike, A, S extends string> = SnapshotWithActions<
+  SnapshotAt<SnapshotType, S>,
+  A
+>;
+
+export type WhenContent<SnapshotType extends SnapshotLike, A, S extends string> =
+  | {
+      readonly render: (
+        value: ScopeAt<SnapshotType, A, S>["value"],
+        actions: ScopeAt<SnapshotType, A, S>["actions"],
+      ) => VNode;
+      readonly children?: never;
+    }
+  | {
+      readonly render?: never;
+      readonly children: (
+        initial: ScopeAt<SnapshotType, A, S>,
+        signal: AbortSignal,
+      ) => (
+        value: ScopeAt<SnapshotType, A, S>["value"],
+        actions: ScopeAt<SnapshotType, A, S>["actions"],
+      ) => VNode;
+    };
+
+export type WhenProps<
+  SnapshotType extends SnapshotLike,
+  A,
+  S extends SnapshotType["state"] & string,
+> = {
+  readonly machine: Machine<SnapshotType, A>;
+  readonly state: S;
+} & WhenContent<SnapshotType, A, S>;
+
+const whenRecords = new WeakMap<HTMLElement, ScopedRecord>();
+const whenStates = new WeakMap<ScopedRecord, unknown>();
+
+export function When<
+  SnapshotType extends SnapshotLike,
+  A,
+  const S extends SnapshotType["state"] & string,
+>(props: WhenProps<SnapshotType, A, S>): VNode {
+  const content: NormalizedContent = props.render
+    ? {
+        kind: "render",
+        render: (snapshot) => props.render(snapshot.value, snapshot.actions),
+      }
+    : {
+        kind: "children",
+        setup: (initial, signal) => {
+          const inner = props.children(initial, signal);
+          return (snapshot) => inner(snapshot.value, snapshot.actions);
+        },
+      };
+  return scopedVNode(
+    whenRecords,
+    props.machine as Machine<any, any>,
+    content,
+    (record, state) => state === whenStates.get(record),
+    (record) => {
+      whenStates.set(record, props.state);
+    },
+  );
+}
+
 export function createWhen<SnapshotType extends SnapshotLike, A>(
   machine: Machine<SnapshotType, A>,
-): <const S extends SnapshotType["state"]>(
+): <const S extends SnapshotType["state"] & string>(
   props: { readonly state: S } & WhenContent<SnapshotType, A, S>,
 ) => VNode {
   return (props) => When({ ...props, machine });
 }
 
-export type WhenAnyContent<SnapshotType extends SnapshotLike, A, S extends SnapshotType["state"]> =
+export type WhenAnyContent<SnapshotType extends SnapshotLike, A, S extends string> =
   | {
       readonly render: (snapshot: ScopeAt<SnapshotType, A, S>) => VNode;
       readonly children?: never;
     }
   | {
       readonly render?: never;
-      readonly children: (snapshot: ScopeAt<SnapshotType, A, S>) => VNode;
+      readonly children: (
+        initial: ScopeAt<SnapshotType, A, S>,
+        signal: AbortSignal,
+      ) => (snapshot: ScopeAt<SnapshotType, A, S>) => VNode;
     };
 
-export type WhenAnyProps<SnapshotType extends SnapshotLike, A, S extends SnapshotType["state"]> = {
+export type WhenAnyProps<
+  SnapshotType extends SnapshotLike,
+  A,
+  S extends SnapshotType["state"] & string,
+> = {
   readonly machine: Machine<SnapshotType, A>;
   readonly states: readonly S[];
 } & WhenAnyContent<SnapshotType, A, S>;
 
-type WhenAnyContentFn = (snapshot: any) => VNode;
-
-type WhenAnyRecord = {
-  machine: Machine<any, any>;
-  states: readonly unknown[];
-  content: WhenAnyContentFn;
-  signal: AbortSignal;
-  user: User<any, any>;
-  detach: () => void;
-  lastSnapshot: any;
-  rerender: (snapshot: any) => void;
-};
-
-const whenAnyRecords = new WeakMap<HTMLElement, WhenAnyRecord>();
+const whenAnyRecords = new WeakMap<HTMLElement, ScopedRecord>();
+const whenAnyStates = new WeakMap<ScopedRecord, readonly unknown[]>();
 
 export function WhenAny<
   SnapshotType extends SnapshotLike,
   A,
-  const S extends SnapshotType["state"],
+  const S extends SnapshotType["state"] & string,
 >(props: WhenAnyProps<SnapshotType, A, S>): VNode {
-  const content = (props.render ?? props.children) as WhenAnyContentFn;
-  return h("div", {
-    style: "display: contents",
-    onMount: (el: HTMLElement, signal: AbortSignal) => {
-      let record!: WhenAnyRecord;
-      const binding = createWhenBinding(
-        el,
-        (state) => record.states.includes(state),
-        (snapshot) => record.content(snapshot),
-        (snapshot) => {
-          record.lastSnapshot = snapshot;
-        },
-      );
-      record = {
-        machine: props.machine as Machine<any, any>,
-        states: props.states,
-        content,
-        signal,
-        user: binding.user,
-        detach: null as unknown as () => void,
-        lastSnapshot: null,
-        rerender: binding.rerender,
-      };
-      whenAnyRecords.set(el, record);
-      signal.addEventListener(
-        "abort",
-        () => {
-          whenAnyRecords.delete(el);
-        },
-        { once: true },
-      );
-      record.detach = props.machine.attach(binding.user as User<SnapshotType, A>, signal);
+  const content: NormalizedContent = props.render
+    ? { kind: "render", render: props.render as SnapshotRenderFn }
+    : { kind: "children", setup: props.children as SnapshotSetupFn };
+  return scopedVNode(
+    whenAnyRecords,
+    props.machine as Machine<any, any>,
+    content,
+    (record, state) => whenAnyStates.get(record)!.includes(state),
+    (record) => {
+      whenAnyStates.set(record, props.states);
     },
-    onPatch: (el: HTMLElement) => {
-      const record = whenAnyRecords.get(el)!;
-      record.content = content;
-      record.states = props.states;
-      if (record.machine !== props.machine) {
-        record.detach();
-        record.machine = props.machine as Machine<any, any>;
-        record.detach = props.machine.attach(record.user, record.signal);
-      } else {
-        record.rerender(record.lastSnapshot);
-      }
-    },
-  });
+  );
 }
 
 export function createWhenAny<SnapshotType extends SnapshotLike, A>(
   machine: Machine<SnapshotType, A>,
-): <const S extends SnapshotType["state"]>(
+): <const S extends SnapshotType["state"] & string>(
   props: { readonly states: readonly S[] } & WhenAnyContent<SnapshotType, A, S>,
 ) => VNode {
   return (props) => WhenAny({ ...props, machine });

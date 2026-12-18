@@ -18,6 +18,9 @@ importers:
       '@nase/jsx':
         specifier: workspace:*
         version: link:packages/jsx
+      '@nase/jsx-adapter-shiki':
+        specifier: workspace:*
+        version: link:packages/jsx-adapter/shiki
       '@nase/router':
         specifier: workspace:*
         version: link:packages/router
@@ -30,6 +33,9 @@ importers:
       nase:
         specifier: workspace:*
         version: link:packages/nase
+      shiki:
+        specifier: ^4.6.1
+        version: 4.6.1
       vite-plus:
         specifier: ^1.10.0
         version: 1.10.0(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@31.3.0)(typescript@6.0.3)

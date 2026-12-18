@@ -274,18 +274,22 @@ describe("Mount", () => {
     document.body.appendChild(container);
     const app = Mount({
       machine,
-      children: ({ state, actions }) => {
-        if (state === "idle") {
-          expectTypeOf(actions).toEqualTypeOf<{
-            activate: () => void;
-            setValue: (value: number) => void;
-          }>();
-        } else {
-          expectTypeOf(actions).toEqualTypeOf<{
-            setValue: (value: number) => void;
-          }>();
-        }
-        return h("p", null, state);
+      children: (initial, signal) => {
+        expectTypeOf(initial.state).toEqualTypeOf<"idle" | "active">();
+        expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+        return ({ state, actions }) => {
+          if (state === "idle") {
+            expectTypeOf(actions).toEqualTypeOf<{
+              activate: () => void;
+              setValue: (value: number) => void;
+            }>();
+          } else {
+            expectTypeOf(actions).toEqualTypeOf<{
+              setValue: (value: number) => void;
+            }>();
+          }
+          return h("p", null, state);
+        };
       },
     });
 
@@ -301,8 +305,12 @@ describe("Mount", () => {
     const app = h(
       "main",
       null,
-      h(Mount, { machine }, ({ state, value }: View) =>
-        h("p", { "data-mounted": state }, `${state}:${value}`),
+      h(
+        Mount,
+        { machine },
+        () =>
+          ({ state, value }: View) =>
+            h("p", { "data-mounted": state }, `${state}:${value}`),
       ),
     );
 
@@ -351,7 +359,13 @@ describe("createMount", () => {
     const BoundMount = createMount(machine);
     const container = document.createElement("div");
     document.body.appendChild(container);
-    const app = h(BoundMount, null, ({ state }: View) => h("p", null, state));
+    const app = h(
+      BoundMount,
+      null,
+      () =>
+        ({ state }: View) =>
+          h("p", null, state),
+    );
 
     mount(app, container);
 
@@ -423,12 +437,13 @@ describe("createMount", () => {
   it("keeps render and children mutually exclusive in types", () => {
     const BoundMount = createMount(definition.spawn());
 
-    expectTypeOf(BoundMount)
-      .parameter(0)
-      .toEqualTypeOf<
-        | { readonly render: (snapshot: View) => VNode; readonly children?: never }
-        | { readonly render?: never; readonly children: (snapshot: View) => VNode }
-      >();
+    expectTypeOf(BoundMount).parameter(0).toEqualTypeOf<
+      | { readonly render: (snapshot: View) => VNode; readonly children?: never }
+      | {
+          readonly render?: never;
+          readonly children: (initial: View, signal: AbortSignal) => (snapshot: View) => VNode;
+        }
+    >();
   });
 });
 
@@ -509,7 +524,7 @@ describe("When", () => {
       When({
         machine,
         state: "idle",
-        children: (value) => h("p", { "data-when": "idle" }, `idle:${value}`),
+        children: () => (value) => h("p", { "data-when": "idle" }, `idle:${value}`),
       }),
     );
 
@@ -546,12 +561,20 @@ describe("When", () => {
     const activeNode = When({
       machine,
       state: "active",
-      children: (value, actions) => {
-        expectTypeOf(value).toEqualTypeOf<number>();
-        expectTypeOf(actions).toEqualTypeOf<{
+      children: (initial, signal) => {
+        expectTypeOf(initial.state).toEqualTypeOf<"active">();
+        expectTypeOf(initial.value).toEqualTypeOf<number>();
+        expectTypeOf(initial.actions).toEqualTypeOf<{
           setValue: (value: number) => void;
         }>();
-        return h("p", null, String(value));
+        expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+        return (value, actions) => {
+          expectTypeOf(value).toEqualTypeOf<number>();
+          expectTypeOf(actions).toEqualTypeOf<{
+            setValue: (value: number) => void;
+          }>();
+          return h("p", null, String(value));
+        };
       },
     });
 
@@ -659,8 +682,10 @@ describe("createWhen", () => {
         state: "idle",
         render: (value: number) => h("span", { "data-idle": "true" }, `idle:${value}`),
       }),
-      h(BoundWhen, { state: "active" }, (value: number) =>
-        h("span", { "data-active": "true" }, `active:${value}`),
+      h(
+        BoundWhen,
+        { state: "active" },
+        () => (value: number) => h("span", { "data-active": "true" }, `active:${value}`),
       ),
     );
 
@@ -691,9 +716,13 @@ describe("createWhen", () => {
           readonly state: "active";
           readonly render?: never;
           readonly children: (
-            value: number,
-            actions: { setValue: (value: number) => void },
-          ) => VNode;
+            initial: {
+              readonly state: "active";
+              readonly value: number;
+              readonly actions: { setValue: (value: number) => void };
+            },
+            signal: AbortSignal,
+          ) => (value: number, actions: { setValue: (value: number) => void }) => VNode;
         };
 
     const node: VNode = BoundWhen({
@@ -964,12 +993,21 @@ describe("createWhenAny", () => {
         states: ["idle"],
         render: () => h("span", { "data-idle": "true" }, "idle"),
       }),
-      h(BoundWhenAny, { states: ["pending", "failed"] }, (snapshot) =>
-        h(
-          "span",
-          { "data-pending": "true" },
-          snapshot.state === "pending" ? snapshot.value.url : snapshot.value.message,
-        ),
+      h(
+        BoundWhenAny,
+        { states: ["pending", "failed"] },
+        () =>
+          (
+            snapshot: SnapshotWithActions<
+              Extract<Snapshot<AnyValues>, { state: "pending" | "failed" }>,
+              typeof machine.actions
+            >,
+          ) =>
+            h(
+              "span",
+              { "data-pending": "true" },
+              snapshot.state === "pending" ? snapshot.value.url : snapshot.value.message,
+            ),
       ),
     );
 
@@ -1013,7 +1051,10 @@ describe("createWhenAny", () => {
       | {
           readonly states: readonly "pending"[];
           readonly render?: never;
-          readonly children: (snapshot: PendingSnapshot) => VNode;
+          readonly children: (
+            initial: PendingSnapshot,
+            signal: AbortSignal,
+          ) => (snapshot: PendingSnapshot) => VNode;
         };
     type FailedProps =
       | {
@@ -1024,7 +1065,10 @@ describe("createWhenAny", () => {
       | {
           readonly states: readonly "failed"[];
           readonly render?: never;
-          readonly children: (snapshot: FailedSnapshot) => VNode;
+          readonly children: (
+            initial: FailedSnapshot,
+            signal: AbortSignal,
+          ) => (snapshot: FailedSnapshot) => VNode;
         };
 
     const renderNode: VNode = BoundWhenAny({
@@ -1040,14 +1084,364 @@ describe("createWhenAny", () => {
     } satisfies PendingProps);
     const childrenNode: VNode = BoundWhenAny({
       states: ["failed"],
-      children: (snapshot) => {
-        expectTypeOf(snapshot.value).toEqualTypeOf<Error>();
-        expectTypeOf(snapshot.actions).toEqualTypeOf<{ reset: () => void }>();
-        return h("p", null, snapshot.value.message);
+      children: (initial, signal) => {
+        expectTypeOf(initial.value).toEqualTypeOf<Error>();
+        expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+        return (snapshot) => {
+          expectTypeOf(snapshot.value).toEqualTypeOf<Error>();
+          expectTypeOf(snapshot.actions).toEqualTypeOf<{ reset: () => void }>();
+          return h("p", null, snapshot.value.message);
+        };
       },
     } satisfies FailedProps);
 
     expect(renderNode.type).toBe("div");
     expect(childrenNode.type).toBe("div");
+  });
+});
+
+describe("two-stage children", () => {
+  it("runs Mount setup once and aborts its signal on unmount", async () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const setups: Array<{ initial: View; signal: AbortSignal }> = [];
+    const children = (initial: View, signal: AbortSignal) => {
+      setups.push({ initial, signal });
+      let renders = 0;
+      return ({ state, value }: View) => {
+        renders += 1;
+        return h("p", null, `${state}:${value}:${renders}`);
+      };
+    };
+    const prev = Mount({ machine, children });
+    mount(prev, container);
+
+    expect(setups).toHaveLength(1);
+    expect(setups[0].initial.state).toBe("idle");
+    expect(setups[0].initial.value).toBe(0);
+    expect(setups[0].signal.aborted).toBe(false);
+    expect(container.textContent).toBe("idle:0:1");
+
+    machine.actions.idle.setValue(2);
+    await flush();
+    machine.actions.idle.activate();
+    await flush();
+
+    expect(setups).toHaveLength(1);
+    expect(container.textContent).toBe("active:2:3");
+
+    const next = Mount({
+      machine,
+      children: () => () => h("p", null, "replaced"),
+    });
+    patch(prev, next, container);
+
+    expect(setups).toHaveLength(1);
+    expect(container.textContent).toBe("active:2:4");
+
+    unmount(next);
+
+    expect(setups[0].signal.aborted).toBe(true);
+    expect(container.textContent).toBe("");
+  });
+
+  it("reruns Mount setup with a fresh signal when the machine prop changes", async () => {
+    const first = definition.spawn();
+    const second = definition.spawn();
+    second.actions.idle.setValue(5);
+    await flush();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const signals: AbortSignal[] = [];
+    const children = (initial: View, signal: AbortSignal) => {
+      signals.push(signal);
+      return ({ state, value }: View) => h("p", null, `${initial.value}:${state}:${value}`);
+    };
+    const prev = Mount({ machine: first, children });
+    mount(prev, container);
+    expect(container.textContent).toBe("0:idle:0");
+
+    const next = Mount({ machine: second, children });
+    patch(prev, next, container);
+
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    expect(container.textContent).toBe("5:idle:5");
+
+    unmount(next);
+    expect(signals[1].aborted).toBe(true);
+  });
+
+  it("switches between render and children forms on patch", () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const signals: AbortSignal[] = [];
+    const first = Mount({
+      machine,
+      render: ({ state }: View) => h("p", null, `render:${state}`),
+    });
+    mount(first, container);
+    expect(container.textContent).toBe("render:idle");
+
+    const second = Mount({
+      machine,
+      children: (_initial, signal) => {
+        signals.push(signal);
+        return ({ state }: View) => h("p", null, `children:${state}`);
+      },
+    });
+    patch(first, second, container);
+    expect(container.textContent).toBe("children:idle");
+    expect(signals[0].aborted).toBe(false);
+
+    const third = Mount({
+      machine,
+      render: ({ state }: View) => h("p", null, `render-again:${state}`),
+    });
+    patch(second, third, container);
+    expect(container.textContent).toBe("render-again:idle");
+    expect(signals[0].aborted).toBe(true);
+
+    unmount(third);
+  });
+
+  it("aborts the setup signal when Mount setup throws", () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let captured: AbortSignal | null = null;
+    const app = Mount({
+      machine,
+      children: (_initial, signal) => {
+        captured = signal;
+        throw new Error("setup failed");
+      },
+    });
+
+    expect(() => mount(app, container)).toThrow("setup failed");
+    expect(captured!.aborted).toBe(true);
+  });
+
+  it("runs When setup on entry, keeps it across value changes, and aborts on exit", async () => {
+    const machine = definition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const setups: Array<{ value: number; signal: AbortSignal }> = [];
+    const app = When({
+      machine,
+      state: "idle",
+      children: (initial, signal) => {
+        setups.push({ value: initial.value, signal });
+        return (value) => h("p", null, `idle:${initial.value}:${value}`);
+      },
+    });
+    mount(app, container);
+
+    expect(setups).toHaveLength(1);
+    expect(container.textContent).toBe("idle:0:0");
+
+    machine.actions.idle.setValue(3);
+    await flush();
+
+    expect(setups).toHaveLength(1);
+    expect(setups[0].signal.aborted).toBe(false);
+    expect(container.textContent).toBe("idle:0:3");
+
+    machine.actions.idle.activate();
+    await flush();
+
+    expect(setups[0].signal.aborted).toBe(true);
+    expect(container.textContent).toBe("");
+
+    unmount(app);
+  });
+
+  it("reruns When setup on re-entry and when the state prop moves into match", async () => {
+    const machine = anyDefinition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const signals: AbortSignal[] = [];
+    const children = (initial: { readonly value: { url: string } }, signal: AbortSignal) => {
+      signals.push(signal);
+      return (value: { url: string }) => h("p", null, `${initial.value.url}:${value.url}`);
+    };
+    const first = When({ machine, state: "pending", children });
+    mount(first, container);
+    expect(signals).toHaveLength(0);
+
+    machine.actions.idle.start("/a");
+    await flush();
+    expect(signals).toHaveLength(1);
+    expect(container.textContent).toBe("/a:/a");
+
+    machine.actions.pending.fail(new Error("boom"));
+    await flush();
+    expect(signals[0].aborted).toBe(true);
+    expect(container.textContent).toBe("");
+
+    machine.actions.failed.reset();
+    await flush();
+    machine.actions.idle.start("/b");
+    await flush();
+    expect(signals).toHaveLength(2);
+    expect(container.textContent).toBe("/b:/b");
+
+    const second = When({
+      machine,
+      state: "failed",
+      children: () => () => h("p", null, "failed"),
+    });
+    patch(first, second, container);
+    expect(signals[1].aborted).toBe(true);
+    expect(container.textContent).toBe("");
+
+    machine.actions.pending.fail(new Error("again"));
+    await flush();
+    expect(container.textContent).toBe("failed");
+
+    unmount(second);
+  });
+
+  it("reruns When setup when the machine prop changes", async () => {
+    const first = definition.spawn();
+    const second = definition.spawn();
+    second.actions.idle.setValue(7);
+    await flush();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const signals: AbortSignal[] = [];
+    const children = (initial: { readonly value: number }, signal: AbortSignal) => {
+      signals.push(signal);
+      return (value: number) => h("p", null, `${initial.value}:${value}`);
+    };
+    const prev = When({ machine: first, state: "idle", children });
+    mount(prev, container);
+    expect(container.textContent).toBe("0:0");
+
+    const next = When({ machine: second, state: "idle", children });
+    patch(prev, next, container);
+
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(container.textContent).toBe("7:7");
+
+    unmount(next);
+    expect(signals[1].aborted).toBe(true);
+  });
+
+  it("keeps WhenAny setup across states in the set and aborts when leaving it", async () => {
+    const machine = anyDefinition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const signals: AbortSignal[] = [];
+    const app = WhenAny({
+      machine,
+      states: ["pending", "failed"],
+      children: (initial, signal) => {
+        signals.push(signal);
+        return (snapshot) =>
+          h(
+            "p",
+            null,
+            `${initial.state}:${snapshot.state}:${
+              snapshot.state === "pending" ? snapshot.value.url : snapshot.value.message
+            }`,
+          );
+      },
+    });
+    mount(app, container);
+    expect(signals).toHaveLength(0);
+
+    machine.actions.idle.start("/a");
+    await flush();
+    expect(signals).toHaveLength(1);
+    expect(container.textContent).toBe("pending:pending:/a");
+
+    machine.actions.pending.fail(new Error("boom"));
+    await flush();
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+    expect(container.textContent).toBe("pending:failed:boom");
+
+    machine.actions.failed.reset();
+    await flush();
+    expect(signals[0].aborted).toBe(true);
+    expect(container.textContent).toBe("");
+
+    machine.actions.idle.start("/b");
+    await flush();
+    expect(signals).toHaveLength(2);
+    expect(container.textContent).toBe("pending:pending:/b");
+
+    unmount(app);
+    expect(signals[1].aborted).toBe(true);
+  });
+
+  it("keeps WhenAny setup when states change but still match, aborts when they stop matching", async () => {
+    const machine = anyDefinition.spawn();
+    machine.actions.idle.start("/a");
+    await flush();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const signals: AbortSignal[] = [];
+    const children = (_initial: unknown, signal: AbortSignal) => {
+      signals.push(signal);
+      return (snapshot: { readonly state: string }) => h("p", null, snapshot.state);
+    };
+    const first = WhenAny({ machine, states: ["pending"], children });
+    mount(first, container);
+    expect(signals).toHaveLength(1);
+    expect(container.textContent).toBe("pending");
+
+    const second = WhenAny({ machine, states: ["pending", "failed"], children });
+    patch(first, second, container);
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+    expect(container.textContent).toBe("pending");
+
+    const third = WhenAny({ machine, states: ["failed"], children });
+    patch(second, third, container);
+    expect(signals[0].aborted).toBe(true);
+    expect(container.textContent).toBe("");
+
+    machine.actions.pending.fail(new Error("boom"));
+    await flush();
+    expect(signals).toHaveLength(2);
+    expect(container.textContent).toBe("failed");
+
+    unmount(third);
+    expect(signals[1].aborted).toBe(true);
+  });
+
+  it("reruns WhenAny setup when the machine prop changes", async () => {
+    const first = anyDefinition.spawn();
+    const second = anyDefinition.spawn();
+    first.actions.idle.start("/first");
+    second.actions.idle.start("/second");
+    await flush();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const signals: AbortSignal[] = [];
+    const children = (initial: { readonly value: { url: string } }, signal: AbortSignal) => {
+      signals.push(signal);
+      return (snapshot: { readonly value: { url: string } }) =>
+        h("p", null, `${initial.value.url}:${snapshot.value.url}`);
+    };
+    const prev = WhenAny({ machine: first, states: ["pending"], children });
+    mount(prev, container);
+    expect(container.textContent).toBe("/first:/first");
+
+    const next = WhenAny({ machine: second, states: ["pending"], children });
+    patch(prev, next, container);
+
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(container.textContent).toBe("/second:/second");
+
+    unmount(next);
+    expect(signals[1].aborted).toBe(true);
   });
 });
