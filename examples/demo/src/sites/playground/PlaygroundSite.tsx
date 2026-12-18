@@ -100,9 +100,7 @@ function WizardPanel(props: SnapshotOf<typeof wizardDefinition>): VNode {
               type="text"
               value={props.value.name}
               placeholder="Ada"
-              onInput={(event: Event) =>
-                props.actions.setName((event.target as HTMLInputElement).value)
-              }
+              onInput={(event) => props.actions.setName(event.currentTarget.value)}
             />
           </label>
           <div class="controls">

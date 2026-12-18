@@ -194,6 +194,7 @@ UIコンポーネントは状態（Hooks）を持たないため、Fiberのよ�
 ### 4.1 JSXランタイム
 - `h(type, props, ...children)` および `Fragment` を提供する（`tsconfig.json` の `jsx: "react-jsx"` または `jsxFactory: "h"` に対応）。
 - コンポーネント関数は `(props) => VNode` の純粋関数。
+- 既知タグのpropsは要素型から導出して型付けする（対応表は手書きしない）。イベントは `HTMLElementEventMap` から `on${Capitalize<K>}` 形式で生成し（例: `onKeydown`）、引数の `currentTarget` はそのタグの要素型になる。`target` はバブリングで子要素になり得るため型付けしない。属性は要素の書き込み可能で `string | number | boolean` 値のプロパティを導出し、`false` / `null` は属性削除を表す。`class` / `style` / `dataset` / `key` / `children` とlifecycle（`onMount` / `onPatch` の `el` もタグの要素型）だけ手書きで、未知の属性・`data-*`・`aria-*`・カスタム要素は `Record<string, unknown>` フォールバックで通す。`h("input", { onInput })` の直接呼び出しにも同じ型が効く。型は `ElementProps<El>` としてexportし、routerの `LinkProps` もこれを再利用する。
 
 ### 4.2 VNodeとDOMライフサイクルフック
 利用者によって`<Mount>` やサードパーティのCanvas/DOMライブラリ連携をコアに組み込めるようにするため、任意の要素（または専用プレースホルダー）がマウント／アンマウントフックを持てるようにする。
