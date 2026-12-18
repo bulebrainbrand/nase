@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import { combine } from "../src/combine";
 import { defineMachine, type NoActions, type Snapshot } from "../src/machine";
-import { when } from "../src/when";
+import { when, whenAny } from "../src/when";
 
 describe("types", () => {
   it("infers action arguments and snapshots from a state value map", () => {
@@ -148,6 +148,19 @@ describe("types", () => {
         expectTypeOf(value).toEqualTypeOf<void | undefined>();
         expectTypeOf(actions).toEqualTypeOf<NoActions>();
         expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+      }),
+    );
+
+    machine.attach(
+      whenAny(["pending", "failed"], (snapshot, signal) => {
+        expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+        if (snapshot.state === "pending") {
+          expectTypeOf(snapshot.value).toEqualTypeOf<{ url: string }>();
+          snapshot.actions.fail(new Error("x"));
+        } else {
+          expectTypeOf(snapshot.value).toEqualTypeOf<Error>();
+          expectTypeOf(snapshot.actions).toEqualTypeOf<NoActions>();
+        }
       }),
     );
   });

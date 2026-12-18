@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { defineMachine, type Snapshot, type SnapshotWithActions } from "../src/machine";
-import { when } from "../src/when";
+import { when, whenAny } from "../src/when";
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
@@ -291,5 +291,81 @@ describe("when", () => {
     await flush();
     await flush();
     expect(machine.getSnapshot().state).toBe("failed");
+  });
+});
+
+describe("whenAny", () => {
+  it("runs when entering any matching state and restarts on state or value change", async () => {
+    const machine = fetchDefinition.spawn();
+    const seen: Array<{ state: string; value: unknown; signal: AbortSignal }> = [];
+
+    machine.attach(
+      whenAny(["pending", "failed"], (snapshot, signal) => {
+        seen.push({ state: snapshot.state, value: snapshot.value, signal });
+        if (snapshot.state === "pending") {
+          snapshot.actions.fail(new Error("boom"));
+        }
+      }),
+    );
+
+    machine.actions.idle.fetch("/a");
+    await flush();
+    await flush();
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0].state).toBe("pending");
+    expect(seen[0].signal.aborted).toBe(true);
+    expect(seen[1].state).toBe("failed");
+    expect(seen[1].signal.aborted).toBe(false);
+  });
+
+  it("stops when leaving matching states and guards stale actions", async () => {
+    const machine = fetchDefinition.spawn();
+    const captured: { reset?: () => void } = {};
+
+    machine.attach(
+      whenAny(["pending", "failed"], (snapshot) => {
+        if (snapshot.state === "pending") {
+          snapshot.actions.fail(new Error("boom"));
+        } else if (snapshot.state === "failed") {
+          captured.reset = snapshot.actions.reset;
+        }
+      }),
+    );
+
+    machine.actions.idle.fetch("/a");
+    await flush();
+    await flush();
+    expect(machine.getSnapshot().state).toBe("failed");
+
+    machine.actions.failed.reset();
+    await flush();
+    expect(machine.getSnapshot().state).toBe("idle");
+
+    captured.reset?.();
+    expect(machine.getSnapshot().state).toBe("idle");
+  });
+
+  it("keeps the active run when the same state and value are delivered again", () => {
+    const machine = fetchDefinition.spawn();
+    type Presented = SnapshotWithActions<Snapshot<Values>, typeof machine.actions>;
+    const handler = vi.fn();
+    const user = whenAny<Snapshot<Values>, typeof machine.actions, "pending" | "failed">(
+      ["pending", "failed"],
+      handler,
+    );
+    const base = new AbortController();
+    const actions = { succeed: vi.fn(), fail: vi.fn(), reload: vi.fn(), reset: vi.fn() };
+    const pending = { state: "pending", value: { url: "/a" }, actions } as Presented;
+    const update = user(pending, base.signal);
+
+    update(pending);
+    update(pending);
+    expect(handler).toHaveBeenCalledTimes(1);
+    const firstSignal = handler.mock.calls[0][1] as AbortSignal;
+    expect(firstSignal.aborted).toBe(false);
+
+    base.abort();
+    expect(firstSignal.aborted).toBe(true);
   });
 });

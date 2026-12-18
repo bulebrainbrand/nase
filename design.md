@@ -165,6 +165,24 @@ const detach = fetchMachine.attach(
 - ハンドラが返す Promise は待たず、エラー処理はハンドラ側の `try/catch` に任せる。
 - `const` 型パラメータで `state` をリテラルとして推論し、`attach` の文脈型から machine の snapshot / actions 型を取り込むことで、`value` と `actions` が state に応じて絞り込まれる。
 
+複数ステートのいずれかにいる間だけ動く処理には `whenAny(states, handler)` を使う。
+
+```ts
+const detach = fetchMachine.attach(
+  whenAny(['pending', 'failed'], (snapshot, signal) => {
+    if (snapshot.state === 'pending') {
+      snapshot.actions.succeed(/* ... */);
+    } else {
+      // snapshot.state は 'failed' に絞り込まれる
+    }
+  }),
+);
+```
+
+- ハンドラは `(snapshot, signal)` を受け取り、`snapshot.state` の判別で `value` と `actions` が絞り込まれる。
+- `states` 内の別の state へ遷移した場合（`value` が同じでも）は前の `signal` を abort して再実行する。同じ state・同じ `value` の再通知では再起動しない。
+- 対象外の state へ抜けた場合・detach・外部 signal の abort で実行中の `signal` を abort する。
+
 ---
 
 ## 4. 自作JSX / VDOM レンダラー仕様（`packages/jsx`・opt-in）
