@@ -19,7 +19,7 @@
     "mutator": "vpx mutator"
   },
   "devDependencies": {
-    "@mizchi/mutator": "^0.5.8",
+    "@mizchi/mutator": "^0.5.9",
     "@nase/jsx": "workspace:*",
     "@nase/router": "workspace:*",
     "@vitest/coverage-v8": "5.1.2",
