@@ -79,6 +79,33 @@ describe("machine", () => {
     expect(second.getSnapshot().state).toBe("idle");
   });
 
+  it("spawns from an initial snapshot overriding the definition initial", () => {
+    const machine = counterDefinition.spawn({ state: "running", value: { count: 10 } });
+    const restored = counterDefinition.spawn({ state: "idle", value: { count: 3 } });
+    const fallback = counterDefinition.spawn();
+
+    expect(machine.getSnapshot()).toEqual({ state: "running", value: { count: 10 } });
+    expect(restored.getSnapshot()).toEqual({ state: "idle", value: { count: 3 } });
+    expect(fallback.getSnapshot()).toEqual({ state: "idle", value: { count: 0 } });
+
+    machine.actions.running.increment(2);
+    restored.actions.idle.start();
+
+    expect(machine.getSnapshot()).toEqual({ state: "running", value: { count: 12 } });
+    expect(restored.getSnapshot()).toEqual({ state: "running", value: { count: 3 } });
+  });
+
+  it("accepts an initial snapshot in both createMachine forms", () => {
+    const direct = createMachine(numberDefinition, { state: "ready", value: 3 });
+    const curried = createMachine<NumberValues>()(numberDefinition, {
+      state: "ready",
+      value: 4,
+    });
+
+    expect(direct.getSnapshot()).toEqual({ state: "ready", value: 3 });
+    expect(curried.getSnapshot()).toEqual({ state: "ready", value: 4 });
+  });
+
   it("runs transitions synchronously with inferred arguments", () => {
     const machine = counterDefinition.spawn();
 

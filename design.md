@@ -89,6 +89,8 @@ export interface Machine<SnapshotType extends SnapshotLike, A> {
 
 `defineMachine` で設計図（ファクトリ）を定義し、`.spawn()` で実体を生成できるようにする（グローバルなシングルトンにも、動的な複数インスタンスにも対応するため）。
 
+`.spawn(initial?)` に初期snapshotを渡すと、定義の `initial` を上書きして任意のstate・valueから開始できる（snapshotの復元や、生成直後に特定のstateへinputを注入する用途）。省略時は定義の `initial` から開始する。`createMachine(definition, initial?)` とカリー化形式 `createMachine<V>()(definition, initial?)` も同じく第二引数で初期snapshotを受け取る。
+
 ```ts
 export interface MachineDefinition<
   ValueByState extends Record<string, unknown>,

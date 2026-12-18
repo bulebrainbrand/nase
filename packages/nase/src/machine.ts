@@ -94,7 +94,9 @@ export interface MachineFactory<
   ValueByState extends Record<string, unknown>,
   T extends TransitionsByState<ValueByState>,
 > extends MachineDefinition<ValueByState, T> {
-  spawn(): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
+  spawn(
+    initial?: Snapshot<ValueByState>,
+  ): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
 }
 
 type Listener<SnapshotType extends SnapshotLike> = {
@@ -107,12 +109,13 @@ function createMachineInstance<
   T extends TransitionsByState<ValueByState>,
 >(
   definition: MachineDefinition<ValueByState, T>,
+  initial: Snapshot<ValueByState> = definition.initial,
 ): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>> {
   type InstanceSnapshot = Snapshot<ValueByState>;
   type InstanceActions = ActionsByState<ValueByState, T>;
   type ActionMap = Partial<Record<string, Record<string, (...args: any[]) => void>>>;
 
-  let current = definition.initial;
+  let current = initial;
   const listeners = new Set<Listener<InstanceSnapshot>>();
   const actionMap = Object.create(null) as ActionMap;
   let flushScheduled = false;
@@ -166,7 +169,7 @@ function createMachineInstance<
     }
     actionMap[state] = stateActions;
   }
-  actionsOf(definition.initial.state);
+  actionsOf(initial.state);
 
   const present = (
     snapshot: InstanceSnapshot,
@@ -230,7 +233,7 @@ export function defineMachine(
   const build = (source: MachineDefinition<any, any>): MachineFactory<any, any> => ({
     initial: source.initial,
     transitions: source.transitions,
-    spawn: () => createMachineInstance(source),
+    spawn: (initial?: Snapshot<any>) => createMachineInstance(source, initial),
   });
   if (definition) {
     return build(definition);
@@ -243,17 +246,22 @@ export function createMachine<
   T extends TransitionsByState<ValueByState>,
 >(
   definition: MachineDefinition<ValueByState, T>,
+  initial?: Snapshot<ValueByState>,
 ): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
 export function createMachine<ValueByState extends Record<string, unknown>>(): <
   T extends TransitionsByState<ValueByState>,
 >(
   definition: MachineDefinition<ValueByState, T>,
+  initial?: Snapshot<ValueByState>,
 ) => Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
 export function createMachine(
   definition?: MachineDefinition<any, any>,
-): Machine<any, any> | ((definition: MachineDefinition<any, any>) => Machine<any, any>) {
+  initial?: Snapshot<any>,
+):
+  | Machine<any, any>
+  | ((definition: MachineDefinition<any, any>, initial?: Snapshot<any>) => Machine<any, any>) {
   if (definition) {
-    return defineMachine(definition).spawn();
+    return defineMachine(definition).spawn(initial);
   }
-  return (source) => defineMachine(source).spawn();
+  return (source, sourceInitial) => defineMachine(source).spawn(sourceInitial);
 }
