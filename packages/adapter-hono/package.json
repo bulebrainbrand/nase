@@ -1,0 +1,38 @@
+{
+  "name": "@nase/adapter-hono",
+  "version": "0.1.0",
+  "description": "Hono RPC endpoint machines for nase",
+  "license": "MIT",
+  "author": "",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "import": "./src/index.ts",
+      "types": "./src/index.ts"
+    }
+  },
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "import": "./dist/index.js",
+        "types": "./dist/index.d.ts"
+      }
+    }
+  },
+  "dependencies": {
+    "nase": "workspace:*"
+  },
+  "devDependencies": {
+    "hono": "^5.0.3"
+  },
+  "peerDependencies": {
+    "hono": "^5.0.3"
+  }
+}
