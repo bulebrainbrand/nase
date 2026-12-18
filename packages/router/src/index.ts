@@ -3,6 +3,7 @@ export {
   type NotFoundValue,
   type RouteParams,
   type RouteValue,
+  type RouteValueFor,
   type RouterRoutes,
   type RouterSnapshot,
   type RouterValues,

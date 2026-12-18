@@ -2,7 +2,7 @@ import { describe, expectTypeOf, it } from "vite-plus/test";
 import { h, type VNode } from "@nase/jsx";
 import { when } from "nase";
 import { defineLinkTag, defineRouteTag, defineWhenTag } from "../src/jsx";
-import { matchRoute } from "../src/match";
+import { matchRoute, type NotFoundValue, type RouteValue, type RouteValueFor } from "../src/match";
 import { createRouterMachine, type RouterActionsMap } from "../src/router";
 
 const routes = {
@@ -22,6 +22,19 @@ describe("router types", () => {
     expectTypeOf<Article["value"]["params"]["id"]>().toEqualTypeOf<string>();
     expectTypeOf<Comment["value"]["params"]["commentId"]>().toEqualTypeOf<string>();
     expectTypeOf<Home["value"]["params"]>().toEqualTypeOf<Record<never, never>>();
+  });
+
+  it("derives route values from routes and state names", () => {
+    expectTypeOf<RouteValueFor<typeof routes, "article">>().toEqualTypeOf<
+      RouteValue<"/articles/:id">
+    >();
+    expectTypeOf<RouteValueFor<typeof routes, "home" | "article">>().toEqualTypeOf<
+      RouteValue<"/"> | RouteValue<"/articles/:id">
+    >();
+    expectTypeOf<RouteValueFor<typeof routes, "notFound">>().toEqualTypeOf<NotFoundValue>();
+    expectTypeOf<
+      RouteValueFor<typeof routes, "comment">["params"]["commentId"]
+    >().toEqualTypeOf<string>();
   });
 
   it("types state-scoped actions", () => {

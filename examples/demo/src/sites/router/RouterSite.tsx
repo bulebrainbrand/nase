@@ -1,8 +1,8 @@
 import { h, type VNode } from "@nase/jsx";
-import type { RouteValue } from "@nase/router";
-import { Link } from "../../router";
+import type { RouteValueFor } from "@nase/router";
+import { Link, routes } from "../../router";
 
-type RouterSiteValue = RouteValue<"/router"> | RouteValue<"/router/:id">;
+type RouterSiteValue = RouteValueFor<typeof routes, "routerIndex" | "routerDetail">;
 
 const detailIds = ["alpha", "beta", "gamma"];
 
