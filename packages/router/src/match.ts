@@ -122,37 +122,36 @@ function parseUrl(input: string): ParsedUrl {
   };
 }
 
-const OPTIONAL_MARKER = "%EE%80%80";
-
 function compileRoute(name: string, pattern: string): CompiledRoute {
-  const marked = pattern.replace(/:([^/?]+)\?(?=\/|$)/g, ":$1\uE000");
-  const segments = pathSegments(canonicalPath(marked)).map<RouteSegment>((segment) => {
-    if (!segment.startsWith(":")) {
-      return { kind: "static", value: decodeSegment(segment) };
+  let optionalCount = 0;
+  const stripped = pathSegments(pattern).map((segment) => {
+    const optional = segment.startsWith(":") && segment.endsWith("?") && segment.length > 2;
+    if (optional) {
+      optionalCount += 1;
+      return segment.slice(0, -1);
     }
-    const optional = segment.endsWith(OPTIONAL_MARKER);
-    return {
-      kind: "param",
-      name: segment.slice(1, optional ? -OPTIONAL_MARKER.length : undefined),
-      optional,
-    };
-  });
-  let seenOptional = false;
-  for (const segment of segments) {
-    if (segment.kind === "param" && segment.optional) {
-      seenOptional = true;
-    } else if (seenOptional) {
+    if (optionalCount > 0) {
       throw new Error(
         `Optional parameters must be trailing segments in route "${name}": ${pattern}`,
       );
     }
-  }
+    return segment;
+  });
+  const canonical = pathSegments(canonicalPath(`/${stripped.join("/")}`));
+  const segments = canonical.map<RouteSegment>((segment, index) =>
+    segment.startsWith(":")
+      ? {
+          kind: "param",
+          name: segment.slice(1),
+          optional: index >= canonical.length - optionalCount,
+        }
+      : { kind: "static", value: decodeSegment(segment) },
+  );
   return {
     name,
     segments,
     staticCount: segments.filter((segment) => segment.kind === "static").length,
-    optionalCount: segments.filter((segment) => segment.kind === "param" && segment.optional)
-      .length,
+    optionalCount,
   };
 }
 
