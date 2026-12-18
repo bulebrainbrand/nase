@@ -360,6 +360,22 @@ describe("machine", () => {
     created.actions.ready.reset();
 
     expect(created.getSnapshot()).toEqual({ state: "ready", value: "reset" });
+
+    const curried = createMachine<{ light: void; dark: void }>()({
+      initial: { state: "light" },
+      transitions: {
+        light: {
+          toggle: () => ({ state: "dark" }),
+        },
+        dark: {
+          toggle: () => ({ state: "light" }),
+        },
+      },
+    });
+
+    curried.actions.light.toggle();
+
+    expect(curried.getSnapshot()).toEqual({ state: "dark" });
   });
 
   it("allows a typed user to be attached", () => {

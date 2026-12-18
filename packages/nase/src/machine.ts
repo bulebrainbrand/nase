@@ -243,6 +243,17 @@ export function createMachine<
   T extends TransitionsByState<ValueByState>,
 >(
   definition: MachineDefinition<ValueByState, T>,
-): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>> {
-  return defineMachine(definition).spawn();
+): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
+export function createMachine<ValueByState extends Record<string, unknown>>(): <
+  T extends TransitionsByState<ValueByState>,
+>(
+  definition: MachineDefinition<ValueByState, T>,
+) => Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
+export function createMachine(
+  definition?: MachineDefinition<any, any>,
+): Machine<any, any> | ((definition: MachineDefinition<any, any>) => Machine<any, any>) {
+  if (definition) {
+    return defineMachine(definition).spawn();
+  }
+  return (source) => defineMachine(source).spawn();
 }

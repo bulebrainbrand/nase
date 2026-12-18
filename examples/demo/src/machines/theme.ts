@@ -1,9 +1,9 @@
-import { defineMachine, type Snapshot, type User } from "nase";
+import { createMachine, type Snapshot, type User } from "nase";
 import { createMount } from "@nase/jsx";
 
 export type ThemeValues = { light: void; dark: void };
 
-const themeDefinition = defineMachine<ThemeValues>()({
+export const themeMachine = createMachine<ThemeValues>()({
   initial: { state: "light" },
   transitions: {
     light: {
@@ -15,7 +15,6 @@ const themeDefinition = defineMachine<ThemeValues>()({
   },
 });
 
-export const themeMachine = themeDefinition.spawn();
 export const ThemeMount = createMount(themeMachine);
 
 export const themeDomUser: User<Snapshot<ThemeValues>, typeof themeMachine.actions> = (

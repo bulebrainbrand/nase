@@ -1,5 +1,6 @@
 import {
   combine,
+  createMachine,
   defineMachine,
   when,
   type Snapshot,
@@ -60,7 +61,7 @@ const fetchDefinition = defineMachine<FetchValues>()({
   },
 });
 
-const themeDefinition = defineMachine<ThemeValues>()({
+export const themeMachine = createMachine<ThemeValues>()({
   initial: { state: "light" },
   transitions: {
     light: {
@@ -131,7 +132,6 @@ const articleDefinition = defineMachine<ArticleValues>()({
 });
 
 const fetchMachine = fetchDefinition.spawn();
-export const themeMachine = themeDefinition.spawn();
 export const langMachine = langDefinition.spawn();
 export const articleMachine = articleDefinition.spawn();
 export const statusMachine = combine(fetchMachine, langMachine);
