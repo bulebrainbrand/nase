@@ -1,6 +1,6 @@
-import { createMount, h, type VNode } from "@nase/jsx";
+import { createMount, createWhen, h, type VNode, type WhenContent } from "@nase/jsx";
 import type { RouterRoutes, RouterSnapshot } from "./match";
-import type { RouterMachine } from "./router";
+import type { RouterActionsMap, RouterMachine } from "./router";
 
 export type LinkProps = {
   readonly href: string;
@@ -66,9 +66,17 @@ export function defineRouteTag<R extends RouterRoutes>(
   const RouteMount = createMount(router);
   return (props) =>
     RouteMount({
-      children: (snapshot) => {
+      render: (snapshot) => {
         const renderers = props.routes as unknown as Record<string, (value: unknown) => VNode>;
         return renderers[snapshot.state](snapshot.value);
       },
     });
+}
+
+export type WhenTag<R extends RouterRoutes> = <S extends (keyof R & string) | "notFound">(
+  props: { readonly state: S } & WhenContent<RouterSnapshot<R>, RouterActionsMap<R>, S>,
+) => VNode;
+
+export function defineWhenTag<R extends RouterRoutes>(router: RouterMachine<R>): WhenTag<R> {
+  return createWhen<RouterSnapshot<R>, RouterActionsMap<R>>(router) as unknown as WhenTag<R>;
 }

@@ -1,7 +1,7 @@
 import { describe, expectTypeOf, it } from "vite-plus/test";
 import { h, type VNode } from "@nase/jsx";
 import { when } from "nase";
-import { defineLinkTag, defineRouteTag } from "../src/jsx";
+import { defineLinkTag, defineRouteTag, defineWhenTag } from "../src/jsx";
 import { matchRoute } from "../src/match";
 import { createRouterMachine, type RouterActionsMap } from "../src/router";
 
@@ -66,6 +66,37 @@ describe("router types", () => {
     });
 
     expectTypeOf(vnode).toEqualTypeOf<VNode>();
+  });
+
+  it("types when tag content", () => {
+    const router = createRouterMachine(routes);
+    const RouterWhen = defineWhenTag(router);
+
+    const renderNode = RouterWhen({
+      state: "article",
+      render: (value, actions) => {
+        expectTypeOf(value.params.id).toEqualTypeOf<string>();
+        expectTypeOf<(typeof actions)["navigate"]>().parameter(0).toEqualTypeOf<string>();
+        return h("p", null, value.params.id);
+      },
+    });
+    const childrenNode = RouterWhen({
+      state: "comment",
+      children: (initial, signal) => {
+        expectTypeOf(initial.state).toEqualTypeOf<"comment">();
+        expectTypeOf(initial.value.params.commentId).toEqualTypeOf<string>();
+        expectTypeOf(signal).toEqualTypeOf<AbortSignal>();
+        return (value) => h("p", null, value.params.commentId);
+      },
+    });
+    const notFoundNode = RouterWhen({
+      state: "notFound",
+      render: (value) => h("p", null, value.path),
+    });
+
+    expectTypeOf(renderNode).toEqualTypeOf<VNode>();
+    expectTypeOf(childrenNode).toEqualTypeOf<VNode>();
+    expectTypeOf(notFoundNode).toEqualTypeOf<VNode>();
   });
 
   it("types link props", () => {

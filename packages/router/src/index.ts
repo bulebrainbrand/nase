@@ -23,7 +23,9 @@ export {
 export {
   defineLinkTag,
   defineRouteTag,
+  defineWhenTag,
   type LinkProps,
   type LinkTag,
   type RouteRenderers,
+  type WhenTag,
 } from "./jsx";

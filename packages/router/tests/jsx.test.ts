@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { h, mount, patch, unmount } from "@nase/jsx";
 import { attachHistory } from "../src/history";
-import { defineLinkTag, defineRouteTag } from "../src/jsx";
+import { defineLinkTag, defineRouteTag, defineWhenTag } from "../src/jsx";
 import { createRouterMachine } from "../src/router";
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
@@ -311,6 +311,57 @@ describe("defineRouteTag", () => {
     expect(firstContainer.textContent).toBe("");
 
     unmount(second);
+    detach();
+  });
+});
+
+describe("defineWhenTag", () => {
+  it("runs children setup once per route entry and aborts on leave", async () => {
+    const { router, container, detach } = setup();
+    const RouterWhen = defineWhenTag(router);
+    const signals: AbortSignal[] = [];
+    const vnode = h(
+      "main",
+      null,
+      RouterWhen({
+        state: "article",
+        children: (initial, signal) => {
+          signals.push(signal);
+          return (value) => h("p", null, `${initial.value.params.id}:${value.params.id}`);
+        },
+      }),
+      RouterWhen({
+        state: "home",
+        render: () => h("p", null, "home"),
+      }),
+    );
+    mount(vnode, container);
+    expect(container.textContent).toBe("home");
+    expect(signals).toHaveLength(0);
+
+    router.actions.home.navigate("/articles/1");
+    await flush();
+    expect(signals).toHaveLength(1);
+    expect(container.textContent).toBe("1:1");
+
+    router.actions.article.navigate("/articles/2?tab=x");
+    await flush();
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+    expect(container.textContent).toBe("1:2");
+
+    router.actions.article.navigate("/");
+    await flush();
+    expect(signals[0].aborted).toBe(true);
+    expect(container.textContent).toBe("home");
+
+    router.actions.home.navigate("/articles/3");
+    await flush();
+    expect(signals).toHaveLength(2);
+    expect(container.textContent).toBe("3:3");
+
+    unmount(vnode);
+    expect(signals[1].aborted).toBe(true);
     detach();
   });
 });

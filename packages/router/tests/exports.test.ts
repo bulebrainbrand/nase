@@ -9,6 +9,7 @@ describe("public exports", () => {
       "createRouterMachine",
       "defineLinkTag",
       "defineRouteTag",
+      "defineWhenTag",
       "matchRoute",
     ]);
   });
