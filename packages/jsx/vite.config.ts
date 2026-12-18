@@ -4,6 +4,6 @@ export default defineConfig({
   test: {
     name: "@nase/jsx",
     environment: "jsdom",
-    include: ["tests/**/*.test.ts"],
+    include: ["tests/**/*.test.{ts,tsx}"],
   },
 });

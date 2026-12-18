@@ -16,10 +16,46 @@ export const Fragment = Symbol("Fragment");
 
 const TEXT_TYPE = "#text";
 
-export interface LifecycleProps {
-  onMount?: (el: HTMLElement, signal: AbortSignal) => void;
-  onPatch?: (el: HTMLElement) => void;
+export interface LifecycleProps<El extends HTMLElement = HTMLElement> {
+  onMount?: (el: El, signal: AbortSignal) => void;
+  onPatch?: (el: El) => void;
 }
+
+export type EventHandlers<El extends HTMLElement> = {
+  [K in keyof HTMLElementEventMap as `on${Capitalize<K>}`]?: (
+    event: Omit<HTMLElementEventMap[K], "currentTarget"> & { currentTarget: El },
+  ) => void;
+};
+
+type WritableKeys<T> = {
+  [K in keyof T]-?: (<G>() => G extends { [P in K]: T[K] } ? 1 : 2) extends <G>() => G extends {
+    -readonly [P in K]: T[K];
+  }
+    ? 1
+    : 2
+    ? K
+    : never;
+}[keyof T];
+
+export type AttributeProps<El extends HTMLElement> = {
+  [
+    K in WritableKeys<El> as El[K] extends string | number | boolean
+      ? K extends `on${string}`
+        ? never
+        : K
+      : never
+  ]?: El[K] | false | null;
+};
+
+export type ElementProps<El extends HTMLElement> = EventHandlers<El> &
+  AttributeProps<El> &
+  LifecycleProps<El> & {
+    class?: string;
+    style?: string | (Partial<CSSStyleDeclaration> & Record<`--${string}`, string | number>);
+    dataset?: Record<string, string | number | boolean | null | undefined>;
+    key?: string | number;
+    children?: VNodeChild;
+  } & Record<string, unknown>;
 
 export interface VNode {
   readonly type: string | Component | typeof Fragment;
@@ -39,9 +75,9 @@ declare global {
     interface ElementChildrenAttribute {
       children: unknown;
     }
-    interface IntrinsicElements {
-      [tag: string]: Record<string, unknown>;
-    }
+    type IntrinsicElements = {
+      [Tag in keyof HTMLElementTagNameMap]: ElementProps<HTMLElementTagNameMap[Tag]>;
+    } & Record<string, Record<string, unknown>>;
   }
 }
 
@@ -86,6 +122,16 @@ function normalizeChildren(input: VNodeChild | readonly VNodeChild[] | undefined
   return result;
 }
 
+export function h<Tag extends keyof HTMLElementTagNameMap>(
+  type: Tag,
+  props?: ElementProps<HTMLElementTagNameMap[Tag]> | null,
+  ...children: VNodeChild[]
+): VNode;
+export function h(
+  type: string | Component | typeof Fragment,
+  props?: Record<string, unknown> | null,
+  ...children: VNodeChild[]
+): VNode;
 export function h(
   type: string | Component | typeof Fragment,
   props?: Record<string, unknown> | null,

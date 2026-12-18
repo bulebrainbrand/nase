@@ -1,11 +1,18 @@
-import { createMount, createWhen, h, type VNode, type WhenContent } from "@nase/jsx";
+import {
+  createMount,
+  createWhen,
+  h,
+  type ElementProps,
+  type VNode,
+  type WhenContent,
+} from "@nase/jsx";
 import type { RouterRoutes, RouterSnapshot } from "./match";
 import type { RouterActionsMap, RouterMachine } from "./router";
 
-export type LinkProps = {
+export type LinkProps = ElementProps<HTMLAnchorElement> & {
   readonly href: string;
   readonly replace?: boolean;
-} & Record<string, unknown>;
+};
 
 export type LinkTag = (props: LinkProps) => VNode;
 
@@ -26,7 +33,7 @@ function isDownload(value: unknown): boolean {
 export function defineLinkTag<R extends RouterRoutes>(router: RouterMachine<R>): LinkTag {
   return (props) => {
     const { href, replace, ...rest } = props;
-    const onClick = (event: MouseEvent) => {
+    const onClick = (event: PointerEvent & { currentTarget: HTMLAnchorElement }) => {
       const userOnClick = rest.onClick;
       if (typeof userOnClick === "function") {
         userOnClick(event);
@@ -46,7 +53,7 @@ export function defineLinkTag<R extends RouterRoutes>(router: RouterMachine<R>):
       if (isDownload(rest.download)) {
         return;
       }
-      const target = new URL((event.currentTarget as HTMLAnchorElement).href);
+      const target = new URL(event.currentTarget.href);
       if (!isInterceptableHref(target)) {
         return;
       }
