@@ -1,0 +1,217 @@
+import { combine, defineMachine, when, type Snapshot, type SnapshotWithActions } from "nase";
+import { createMount, createWhen, createWhenAny, h, type VNode } from "@nase/jsx";
+import { siteRoot } from "../site";
+
+type FetchValues = {
+  idle: void;
+  pending: { url: string };
+  success: { data: unknown };
+  failed: { error: unknown };
+};
+
+type LangValues = { js: void; ts: void };
+
+const fetchDefinition = defineMachine<FetchValues>()({
+  initial: { state: "idle" },
+  transitions: {
+    idle: {
+      fetch: (_curr, url: string) => ({ state: "pending", value: { url } }),
+    },
+    pending: {
+      succeed: (_curr, data: unknown) => ({ state: "success", value: { data } }),
+      fail: (_curr, error: unknown) => ({ state: "failed", value: { error } }),
+    },
+    success: {
+      reset: () => ({ state: "idle" }),
+    },
+    failed: {
+      reset: () => ({ state: "idle" }),
+    },
+  },
+});
+
+const langDefinition = defineMachine<LangValues>()({
+  initial: { state: "js" },
+  transitions: {
+    js: {
+      toggle: () => ({ state: "ts" }),
+    },
+    ts: {
+      toggle: () => ({ state: "js" }),
+    },
+  },
+});
+
+const snippets = [
+  {
+    title: "defineMachine",
+    js: "const counter = defineMachine({ initial, transitions });\nconst machine = counter.spawn();",
+    ts: "const counter = defineMachine<State, number>()({ initial, transitions });\nconst machine = counter.spawn();",
+  },
+  {
+    title: "actions",
+    js: "const state = machine.getSnapshot().state;\nmachine.actions[state].increment();",
+    ts: "const state = machine.getSnapshot().state;\nmachine.actions[state].increment();",
+  },
+  {
+    title: "Mount",
+    js: "return h('div', { onMount: (el, signal) => machine.attach(user, signal) });",
+    ts: "return h('div', { onMount: (el, signal) => machine.attach(user, signal) });",
+  },
+];
+
+function attachFetchUser(
+  fetchMachine: ReturnType<typeof fetchDefinition.spawn>,
+  signal: AbortSignal,
+): void {
+  fetchMachine.attach(
+    when("pending", (value, actions, fetchSignal) => {
+      fetch(value.url, { signal: fetchSignal })
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          return response.json();
+        })
+        .then((data) => {
+          if (!fetchSignal.aborted) {
+            actions.succeed(data);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!fetchSignal.aborted) {
+            actions.fail(error);
+          }
+        });
+    }),
+    signal,
+  );
+}
+
+export function ArticleSite(): VNode {
+  return siteRoot("article", (signal) => {
+    const fetchMachine = fetchDefinition.spawn();
+    const langMachine = langDefinition.spawn();
+    const statusMachine = combine(fetchMachine, langMachine);
+    const LangMount = createMount(langMachine);
+    const FetchMount = createMount(fetchMachine);
+    const FetchWhen = createWhen(fetchMachine);
+    const FetchWhenAny = createWhenAny(fetchMachine);
+    const StatusMount = createMount(statusMachine);
+    attachFetchUser(fetchMachine, signal);
+
+    function CodeBlock(props: { title: string; js: string; ts: string }): VNode {
+      return (
+        <div class="code-block">
+          <div class="code-title">{props.title}</div>
+          <LangMount>
+            {({ state }) => (
+              <pre data-lang={state}>
+                <code>{state === "js" ? props.js : props.ts}</code>
+              </pre>
+            )}
+          </LangMount>
+        </div>
+      );
+    }
+
+    function FetchPanel(
+      props: SnapshotWithActions<Snapshot<FetchValues>, typeof fetchMachine.actions>,
+    ): VNode {
+      return (
+        <section class="panel" data-panel="fetch">
+          <h2>fetchMachine</h2>
+          <p data-fetch-state={props.state}>{props.state}</p>
+          <button
+            type="button"
+            data-action="fetch"
+            disabled={props.state !== "idle"}
+            onClick={() => {
+              if (props.state === "idle") {
+                props.actions.fetch("/demo-data.json");
+              }
+            }}
+          >
+            Fetch data
+          </button>
+          {props.state === "success" ? (
+            <pre data-fetch-data>{JSON.stringify(props.value.data, null, 2)}</pre>
+          ) : null}
+          {props.state === "failed" ? (
+            <pre data-fetch-error>{String(props.value.error)}</pre>
+          ) : null}
+        </section>
+      );
+    }
+
+    function StatusPanel(
+      props: SnapshotWithActions<
+        ReturnType<typeof statusMachine.getSnapshot>,
+        typeof statusMachine.actions
+      >,
+    ): VNode {
+      const fetchSnapshot = fetchMachine.getSnapshot();
+      const url = fetchSnapshot.state === "pending" ? fetchSnapshot.value.url : "none";
+      return (
+        <section class="panel" data-panel="status">
+          <h2>combine</h2>
+          <p data-status>{`fetch=${props.state[0]} lang=${props.state[1]}`}</p>
+          <p data-status-url>{`url=${url}`}</p>
+        </section>
+      );
+    }
+
+    return (
+      <div class="site-body">
+        <p class="eyebrow">Site: article</p>
+        <h1>Machine-Driven UI</h1>
+        <p class="lede">
+          State transitions live in small machines, while users adapt those machines to rendering,
+          fetching, and raw DOM work. Every code block below is an independent Mount. Toggling the
+          language updates only the mounted code blocks. Leave this site and come back: the fetch
+          and language machines start over, while the shell theme stays.
+        </p>
+        <div class="controls">
+          <button
+            type="button"
+            data-action="lang"
+            onClick={() => langMachine.actions[langMachine.getSnapshot().state].toggle()}
+          >
+            Toggle language
+          </button>
+          <LangMount>{({ state }) => <span data-lang-label>{state}</span>}</LangMount>
+        </div>
+        <div class="layout">
+          <section class="article">
+            {snippets.map((snippet) => (
+              <CodeBlock title={snippet.title} js={snippet.js} ts={snippet.ts} />
+            ))}
+          </section>
+          <aside class="sidebar">
+            <FetchMount render={FetchPanel} />
+            <section class="panel" data-panel="quick-fetch">
+              <h2>state-scoped actions</h2>
+              <FetchMount>{({ state }) => <p data-quick-state>{state}</p>}</FetchMount>
+              <FetchWhen state="idle">
+                {(_value, actions) => (
+                  <button type="button" onClick={() => actions.fetch("/demo-data.json")}>
+                    Quick fetch
+                  </button>
+                )}
+              </FetchWhen>
+              <FetchWhen state="pending">{(value) => <p>{`Loading ${value.url}...`}</p>}</FetchWhen>
+              <FetchWhenAny states={["success", "failed"]}>
+                {(snapshot) => (
+                  <button type="button" onClick={() => snapshot.actions.reset()}>
+                    Reset
+                  </button>
+                )}
+              </FetchWhenAny>
+            </section>
+            <StatusMount render={StatusPanel} />
+          </aside>
+        </div>
+      </div>
+    );
+  });
+}

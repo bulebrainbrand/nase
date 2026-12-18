@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "@nase/jsx": "file:../../packages/jsx",
+    "@nase/jsx-adapter-shiki": "file:../../packages/jsx-adapter/shiki",
+    "@nase/router": "file:../../packages/router",
+    "nase": "file:../../packages/nase",
+    "shiki": "^4.6.1"
+  }
+}
