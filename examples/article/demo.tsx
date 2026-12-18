@@ -6,7 +6,7 @@ import {
   type SnapshotWithActions,
   type User,
 } from "nase";
-import { createMount, createRenderUser, createWhen, h, type VNode } from "@nase/jsx";
+import { createMount, createRenderUser, createWhen, createWhenAny, h, type VNode } from "@nase/jsx";
 
 type FetchValues = {
   idle: void;
@@ -139,6 +139,7 @@ const ThemeMount = createMount(themeMachine);
 const LangMount = createMount(langMachine);
 const FetchMount = createMount(fetchMachine);
 const FetchWhen = createWhen(fetchMachine);
+const FetchWhenAny = createWhenAny(fetchMachine);
 const StatusMount = createMount(statusMachine);
 
 export const userForDom: User<Snapshot<ThemeValues>, typeof themeMachine.actions> = (
@@ -262,20 +263,13 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
               )}
             </FetchWhen>
             <FetchWhen state="pending">{(value) => <p>{`Loading ${value.url}...`}</p>}</FetchWhen>
-            <FetchWhen state="success">
-              {(_value, actions) => (
-                <button type="button" onClick={() => actions.reset()}>
+            <FetchWhenAny states={["success", "failed"]}>
+              {(snapshot) => (
+                <button type="button" onClick={() => snapshot.actions.reset()}>
                   Reset
                 </button>
               )}
-            </FetchWhen>
-            <FetchWhen state="failed">
-              {(_value, actions) => (
-                <button type="button" onClick={() => actions.reset()}>
-                  Reset
-                </button>
-              )}
-            </FetchWhen>
+            </FetchWhenAny>
           </section>
           <StatusMount render={StatusPanel} />
         </aside>

@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 import { defineMachine, type Snapshot, type SnapshotWithActions } from "nase";
-import { createMount, createRenderUser, createWhen, Mount, When } from "../src/renderUser";
+import {
+  createMount,
+  createRenderUser,
+  createWhen,
+  createWhenAny,
+  Mount,
+  When,
+  WhenAny,
+} from "../src/renderUser";
 import { h, mount, patch, unmount, type VNode } from "../src/vdom";
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
@@ -31,6 +39,44 @@ const definition = defineMachine<Values>()({
 
 type Actions = ReturnType<typeof definition.spawn>["actions"];
 type View = SnapshotWithActions<Snapshot<Values>, Actions>;
+
+type AnyValues = {
+  idle: void;
+  pending: { url: string };
+  failed: Error;
+  done: void;
+};
+
+const anyDefinition = defineMachine<AnyValues>()({
+  initial: { state: "idle" },
+  transitions: {
+    idle: {
+      start: (_curr, url: string): Snapshot<AnyValues> => ({
+        state: "pending",
+        value: { url },
+      }),
+    },
+    pending: {
+      fail: (_curr, error: Error): Snapshot<AnyValues> => ({
+        state: "failed",
+        value: error,
+      }),
+      succeed: (): Snapshot<AnyValues> => ({
+        state: "done",
+      }),
+    },
+    failed: {
+      reset: (): Snapshot<AnyValues> => ({
+        state: "idle",
+      }),
+    },
+    done: {
+      reset: (): Snapshot<AnyValues> => ({
+        state: "idle",
+      }),
+    },
+  },
+});
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -660,5 +706,348 @@ describe("createWhen", () => {
     } satisfies ActiveProps);
 
     expect(node.type).toBe("div");
+  });
+});
+
+describe("WhenAny", () => {
+  it("mounts only while the machine is in any listed state", async () => {
+    const machine = anyDefinition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const app = h(
+      "main",
+      null,
+      WhenAny({
+        machine,
+        states: ["pending", "failed"],
+        render: (snapshot) =>
+          h(
+            "p",
+            { "data-any": snapshot.state },
+            snapshot.state === "pending" ? snapshot.value.url : snapshot.value.message,
+          ),
+      }),
+    );
+
+    mount(app, container);
+
+    expect(container.querySelector("[data-any]")).toBeNull();
+
+    machine.actions.idle.start("/a");
+    await flush();
+
+    const first = container.querySelector("[data-any]");
+    expect(first?.getAttribute("data-any")).toBe("pending");
+    expect(first?.textContent).toBe("/a");
+
+    machine.actions.pending.fail(new Error("boom"));
+    await flush();
+
+    const second = container.querySelector("[data-any]");
+    expect(second).toBe(first);
+    expect(second?.getAttribute("data-any")).toBe("failed");
+    expect(second?.textContent).toBe("boom");
+
+    machine.actions.failed.reset();
+    await flush();
+
+    expect(container.querySelector("[data-any]")).toBeNull();
+
+    machine.actions.idle.start("/b");
+    await flush();
+
+    expect(container.querySelector("[data-any]")?.textContent).toBe("/b");
+
+    unmount(app);
+
+    expect(container.querySelector("[data-any]")).toBeNull();
+
+    machine.actions.pending.fail(new Error("late"));
+    await flush();
+
+    expect(container.querySelector("[data-any]")).toBeNull();
+  });
+
+  it("updates states and content on patch without reattaching", async () => {
+    const machine = anyDefinition.spawn();
+    const attach = vi.spyOn(machine, "attach");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const first = WhenAny({
+      machine,
+      states: ["idle"],
+      render: () => h("p", null, "first"),
+    });
+    mount(first, container);
+
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toBe("first");
+
+    const second = WhenAny({
+      machine,
+      states: ["idle"],
+      render: () => h("p", null, "second"),
+    });
+    patch(first, second, container);
+
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toBe("second");
+
+    const third = WhenAny({
+      machine,
+      states: ["pending"],
+      render: (snapshot) => h("p", null, `pending:${snapshot.value.url}`),
+    });
+    patch(second, third, container);
+
+    expect(container.textContent).toBe("");
+
+    const fourth = WhenAny({
+      machine,
+      states: ["idle", "pending"],
+      render: (snapshot) => h("p", null, `matched:${snapshot.state}`),
+    });
+    patch(third, fourth, container);
+
+    expect(container.textContent).toBe("matched:idle");
+
+    const fifth = WhenAny({
+      machine,
+      states: ["failed"],
+      render: (snapshot) => h("p", null, `failed:${snapshot.value.message}`),
+    });
+    patch(fourth, fifth, container);
+
+    expect(container.textContent).toBe("");
+
+    machine.actions.idle.start("/a");
+    await flush();
+
+    expect(container.textContent).toBe("");
+
+    const sixth = WhenAny({
+      machine,
+      states: ["pending", "failed"],
+      render: (snapshot) => h("p", null, `matched:${snapshot.state}`),
+    });
+    patch(fifth, sixth, container);
+
+    expect(container.textContent).toBe("matched:pending");
+
+    machine.actions.pending.fail(new Error("boom"));
+    await flush();
+
+    expect(container.textContent).toBe("matched:failed");
+
+    const seventh = WhenAny({
+      machine,
+      states: ["pending"],
+      render: (snapshot) => h("p", null, `pending:${snapshot.value.url}`),
+    });
+    patch(sixth, seventh, container);
+
+    expect(container.textContent).toBe("");
+
+    const eighth = WhenAny({
+      machine,
+      states: ["pending", "failed"],
+      render: (snapshot) => h("p", null, `again:${snapshot.state}`),
+    });
+    patch(seventh, eighth, container);
+
+    expect(container.textContent).toBe("again:failed");
+    expect(attach).toHaveBeenCalledTimes(1);
+
+    unmount(eighth);
+    expect(container.textContent).toBe("");
+  });
+
+  it("switches to a new machine when the machine prop changes", async () => {
+    const first = anyDefinition.spawn();
+    const second = anyDefinition.spawn();
+    second.actions.idle.start("/second");
+    await flush();
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const prev = WhenAny({
+      machine: first,
+      states: ["pending"],
+      render: (snapshot) => h("p", null, `first:${snapshot.value.url}`),
+    });
+    mount(prev, container);
+
+    expect(container.textContent).toBe("");
+
+    const next = WhenAny({
+      machine: second,
+      states: ["pending"],
+      render: (snapshot) => h("p", null, `second:${snapshot.value.url}`),
+    });
+    patch(prev, next, container);
+
+    expect(container.textContent).toBe("second:/second");
+
+    first.actions.idle.start("/first");
+    await flush();
+
+    expect(container.textContent).toBe("second:/second");
+
+    second.actions.pending.fail(new Error("boom"));
+    await flush();
+
+    expect(container.textContent).toBe("");
+
+    unmount(next);
+    expect(container.textContent).toBe("");
+  });
+
+  it("renders nothing when states is empty", async () => {
+    const machine = anyDefinition.spawn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const app = h(
+      "main",
+      null,
+      WhenAny({
+        machine,
+        states: [],
+        render: () => h("p", { "data-empty": "true" }, "empty"),
+      }),
+    );
+
+    mount(app, container);
+    expect(container.querySelector("[data-empty]")).toBeNull();
+
+    machine.actions.idle.start("/a");
+    await flush();
+    expect(container.querySelector("[data-empty]")).toBeNull();
+
+    unmount(app);
+  });
+
+  it("narrows the snapshot by the listed states", () => {
+    const machine = anyDefinition.spawn();
+    const node = WhenAny({
+      machine,
+      states: ["pending", "failed"],
+      render: (snapshot) => {
+        if (snapshot.state === "pending") {
+          expectTypeOf(snapshot.value).toEqualTypeOf<{ url: string }>();
+          expectTypeOf(snapshot.actions).toEqualTypeOf<{
+            fail: (error: Error) => void;
+            succeed: () => void;
+          }>();
+        } else {
+          expectTypeOf(snapshot.state).toEqualTypeOf<"failed">();
+          expectTypeOf(snapshot.value).toEqualTypeOf<Error>();
+          expectTypeOf(snapshot.actions).toEqualTypeOf<{ reset: () => void }>();
+        }
+        return h("p", null, snapshot.state);
+      },
+    });
+
+    expect(node.type).toBe("div");
+  });
+});
+
+describe("createWhenAny", () => {
+  it("binds a machine and renders via render or children", async () => {
+    const machine = anyDefinition.spawn();
+    const BoundWhenAny = createWhenAny(machine);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const app = h(
+      "main",
+      null,
+      h(BoundWhenAny, {
+        states: ["idle"],
+        render: () => h("span", { "data-idle": "true" }, "idle"),
+      }),
+      h(BoundWhenAny, { states: ["pending", "failed"] }, (snapshot) =>
+        h(
+          "span",
+          { "data-pending": "true" },
+          snapshot.state === "pending" ? snapshot.value.url : snapshot.value.message,
+        ),
+      ),
+    );
+
+    mount(app, container);
+
+    expect(container.querySelector("[data-idle]")?.textContent).toBe("idle");
+    expect(container.querySelector("[data-pending]")).toBeNull();
+
+    machine.actions.idle.start("/a");
+    await flush();
+
+    expect(container.querySelector("[data-idle]")).toBeNull();
+    expect(container.querySelector("[data-pending]")?.textContent).toBe("/a");
+
+    machine.actions.pending.fail(new Error("boom"));
+    await flush();
+
+    expect(container.querySelector("[data-pending]")?.textContent).toBe("boom");
+
+    unmount(app);
+  });
+
+  it("keeps render and children mutually exclusive in types", () => {
+    const machine = anyDefinition.spawn();
+    const BoundWhenAny = createWhenAny(machine);
+
+    type PendingSnapshot = SnapshotWithActions<
+      Extract<Snapshot<AnyValues>, { state: "pending" }>,
+      typeof machine.actions
+    >;
+    type FailedSnapshot = SnapshotWithActions<
+      Extract<Snapshot<AnyValues>, { state: "failed" }>,
+      typeof machine.actions
+    >;
+    type PendingProps =
+      | {
+          readonly states: readonly "pending"[];
+          readonly render: (snapshot: PendingSnapshot) => VNode;
+          readonly children?: never;
+        }
+      | {
+          readonly states: readonly "pending"[];
+          readonly render?: never;
+          readonly children: (snapshot: PendingSnapshot) => VNode;
+        };
+    type FailedProps =
+      | {
+          readonly states: readonly "failed"[];
+          readonly render: (snapshot: FailedSnapshot) => VNode;
+          readonly children?: never;
+        }
+      | {
+          readonly states: readonly "failed"[];
+          readonly render?: never;
+          readonly children: (snapshot: FailedSnapshot) => VNode;
+        };
+
+    const renderNode: VNode = BoundWhenAny({
+      states: ["pending"],
+      render: (snapshot) => {
+        expectTypeOf(snapshot.value).toEqualTypeOf<{ url: string }>();
+        expectTypeOf(snapshot.actions).toEqualTypeOf<{
+          fail: (error: Error) => void;
+          succeed: () => void;
+        }>();
+        return h("p", null, snapshot.value.url);
+      },
+    } satisfies PendingProps);
+    const childrenNode: VNode = BoundWhenAny({
+      states: ["failed"],
+      children: (snapshot) => {
+        expectTypeOf(snapshot.value).toEqualTypeOf<Error>();
+        expectTypeOf(snapshot.actions).toEqualTypeOf<{ reset: () => void }>();
+        return h("p", null, snapshot.value.message);
+      },
+    } satisfies FailedProps);
+
+    expect(renderNode.type).toBe("div");
+    expect(childrenNode.type).toBe("div");
   });
 });
