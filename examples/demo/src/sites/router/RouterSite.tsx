@@ -2,13 +2,13 @@ import { h, type VNode } from "@nase/jsx";
 import type { RouteValueFor } from "@nase/router";
 import { Link, routes } from "../../router";
 
-type RouterSiteValue = RouteValueFor<typeof routes, "routerIndex" | "routerDetail">;
+type RouterSiteValue = RouteValueFor<typeof routes, "router">;
 
 const detailIds = ["alpha", "beta", "gamma"];
 
 export function RouterSite(props: { value: RouterSiteValue }): VNode {
   const { value } = props;
-  const id = "id" in value.params ? value.params.id : undefined;
+  const id = value.params.id;
   const queryEntries = [...value.query.entries()];
   return (
     <section class="site" data-site="router">

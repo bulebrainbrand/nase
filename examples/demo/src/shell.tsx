@@ -16,8 +16,7 @@ export function Shell(): VNode {
         <RouterWhen state="home">{() => homeSite()}</RouterWhen>
         <RouterWhen state="article">{(_initial, signal) => articleSite(signal)}</RouterWhen>
         <RouterWhen state="playground">{() => playgroundSite()}</RouterWhen>
-        <RouterWhen state="routerIndex" render={(value) => <RouterSite value={value} />} />
-        <RouterWhen state="routerDetail" render={(value) => <RouterSite value={value} />} />
+        <RouterWhen state="router" render={(value) => <RouterSite value={value} />} />
         <RouterWhen state="notFound" render={(value) => <NotFoundSite value={value} />} />
       </main>
       <Footer />

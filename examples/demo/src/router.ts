@@ -5,8 +5,7 @@ export const routes = {
   home: "/",
   article: "/article",
   playground: "/playground",
-  routerIndex: "/router",
-  routerDetail: "/router/:id",
+  router: "/router/:id?",
 } as const;
 
 export const router = createRouterMachine(routes);

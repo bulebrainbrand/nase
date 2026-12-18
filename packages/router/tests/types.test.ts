@@ -37,6 +37,28 @@ describe("router types", () => {
     >().toEqualTypeOf<string>();
   });
 
+  it("types optional parameters as optional", () => {
+    const optionalRoutes = {
+      router: "/router/:id?",
+      pair: "/pair/:left/:right?",
+    } as const;
+
+    const routerParams = null as unknown as RouteValueFor<
+      typeof optionalRoutes,
+      "router"
+    >["params"];
+    expectTypeOf(routerParams).toExtend<{ readonly id?: string }>();
+    expectTypeOf<{ readonly id?: string }>().toExtend<typeof routerParams>();
+    const pairParams = null as unknown as RouteValueFor<typeof optionalRoutes, "pair">["params"];
+    expectTypeOf(pairParams).toExtend<{ readonly left: string; readonly right?: string }>();
+    expectTypeOf<{ readonly left: string; readonly right?: string }>().toExtend<
+      typeof pairParams
+    >();
+    expectTypeOf<RouteValueFor<typeof optionalRoutes, "router">["params"]["id"]>().toEqualTypeOf<
+      string | undefined
+    >();
+  });
+
   it("types state-scoped actions", () => {
     type ArticleActions = RouterActionsMap<typeof routes>["article"];
     type HomeActions = RouterActionsMap<typeof routes>["home"];
