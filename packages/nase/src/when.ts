@@ -19,8 +19,8 @@ type StateHandler<SnapshotType extends SnapshotLike, A, S extends SnapshotType["
 
 type ActionMap = Record<string, (...args: any[]) => void>;
 
-function guardActions<A>(actions: A, signal: AbortSignal): A {
-  const guarded = Object.create(null) as ActionMap;
+function guardActions<A extends unknown>(actions: A, signal: AbortSignal): A {
+  const guarded = Object.create(null);
   for (const key of Object.keys(actions as object)) {
     const action = (actions as ActionMap)[key];
     guarded[key] = (...args: any[]) => {
@@ -64,7 +64,7 @@ export function when<SnapshotType extends SnapshotLike, A, const S extends Snaps
       runValue = snapshot.value;
       const actions = guardActions(snapshot.actions, controller.signal);
       void handler(
-        snapshot.value as ScopeAt<SnapshotType, A, S>["value"],
+        snapshot.value,
         actions as ScopeAt<SnapshotType, A, S>["actions"],
         controller.signal,
       );

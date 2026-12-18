@@ -34,7 +34,7 @@ export function combine<M1 extends Machine<any, any>, M2 extends Machine<any, an
   m2: M2,
 ): Machine<CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>, NoActions> {
   type Combined = CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>;
-  const actions = Object.freeze({}) as NoActions;
+  const actions: NoActions = Object.freeze({});
   const listeners = new Set<Listener<Combined>>();
   let sources: AbortController | null = null;
   let flushScheduled = false;

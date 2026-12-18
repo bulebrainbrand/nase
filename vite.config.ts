@@ -51,6 +51,7 @@ export default defineConfig({
     rules: {
       "typescript/no-base-to-string": "off",
       "typescript/restrict-template-expressions": "off",
+      "typescript/no-unnecessary-type-assertion": "error",
     },
   },
   test: {
