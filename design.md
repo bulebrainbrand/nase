@@ -276,6 +276,26 @@ export function createRenderUser<SnapshotType extends SnapshotLike, A>(
 
 > **注意**: 親コンポーネントが再描画されても `<Mount>` の型と位置（または `key`）が同じであれば、`patch` 時に `onMount` を再実行せず既存の `User` インスタンスを維持すること。`render` は `onPatch` で最新の関数を受け取り、最後のsnapshotで即座に再描画する。`children` の外側関数は寿命が続く間は呼び直さない（作り直したい場合は `key` を変える）。`machine` propが変わった場合は旧signalをabortして旧Machineからdetachし、新しいMachineのinitialで外側関数を呼び直して現在のsnapshotを即座に描画する。
 
+### 4.4 Honoアダプター（`packages/adapter-hono`・opt-in）
+
+`@nase/adapter-hono` は Hono RPC の `hc` クライアントを、エンドポイントごとに spawn できる Machine のツリーへ変換する。利用者は transitions を書かない。
+
+```ts
+import { hc } from "hono/client";
+import { defineHonoMachine } from "@nase/adapter-hono";
+
+const api = defineHonoMachine(hc<App>("http://localhost", { fetch }));
+const article = api.articles[":id"].$get.spawn({ param: { id: "1" }, signal });
+api.articles.$post.spawn({ json: { title: "new" } });
+api.health.$get.spawn();
+```
+
+- 型は `hc` クライアントの型ツリーを再帰変換して導出する。input・status・data はエンドポイント型から決まり、status と data の相関は `ClientResponse` の union を分配することで保たれる。対応表は保守しない。
+- snapshot は `pending` / `success` / `error` / `cancelled` の4状態で、全状態が `input` と `attempt` を保持する。`success` は `{ status, data }`、`error` は `{ kind: "http", status, data }` または `{ kind: "network", cause }`。
+- spawn した瞬間に fetch が走る（1リクエスト = 1 Machine）。cache / revalidation は持たない。actions は `pending` で `cancel`、それ以外で `retry`。遅延応答は遷移させない。
+- `signal` は寿命の意味論で、abort すると `cancelled` へ遷移し、その後の `retry` では復活しない。base URL・fetch・headers は `hc` クライアント側の責務のまま。
+- body の parse は content-type 判定で json / text のみ。204 / 205 と空 body は `data: undefined`。blob / formData / stream を返すエンドポイントは対象外。`$url` / `$path` / `$ws` は落とす。
+
 ---
 
 ## 5. リファレンス実装例（動作確認用サンプル）
