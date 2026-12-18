@@ -6,7 +6,7 @@ import {
   type SnapshotWithActions,
   type User,
 } from "nase";
-import { createMount, createRenderUser, h, type VNode } from "@nase/jsx";
+import { createMount, createRenderUser, createWhen, h, type VNode } from "@nase/jsx";
 
 type FetchValues = {
   idle: void;
@@ -138,6 +138,7 @@ export const statusMachine = combine(fetchMachine, langMachine);
 const ThemeMount = createMount(themeMachine);
 const LangMount = createMount(langMachine);
 const FetchMount = createMount(fetchMachine);
+const FetchWhen = createWhen(fetchMachine);
 const StatusMount = createMount(statusMachine);
 
 export const userForDom: User<Snapshot<ThemeValues>, typeof themeMachine.actions> = (
@@ -250,25 +251,32 @@ function App(props: { state: ArticleState; value: ArticleValue }): VNode {
         </section>
         <aside class="sidebar">
           <FetchMount render={FetchPanel} />
-          <FetchMount>
-            {({ state, actions }) => (
-              <section class="panel" data-panel="quick-fetch">
-                <h2>state-scoped actions</h2>
-                <p data-quick-state>{state}</p>
-                {state === "idle" ? (
-                  <button type="button" onClick={() => actions.fetch("/demo-data.json")}>
-                    Quick fetch
-                  </button>
-                ) : null}
-                {state === "pending" ? <p>Loading...</p> : null}
-                {state === "success" || state === "failed" ? (
-                  <button type="button" onClick={() => actions.reset()}>
-                    Reset
-                  </button>
-                ) : null}
-              </section>
-            )}
-          </FetchMount>
+          <section class="panel" data-panel="quick-fetch">
+            <h2>state-scoped actions</h2>
+            <FetchMount>{({ state }) => <p data-quick-state>{state}</p>}</FetchMount>
+            <FetchWhen state="idle">
+              {(_value, actions) => (
+                <button type="button" onClick={() => actions.fetch("/demo-data.json")}>
+                  Quick fetch
+                </button>
+              )}
+            </FetchWhen>
+            <FetchWhen state="pending">{(value) => <p>{`Loading ${value.url}...`}</p>}</FetchWhen>
+            <FetchWhen state="success">
+              {(_value, actions) => (
+                <button type="button" onClick={() => actions.reset()}>
+                  Reset
+                </button>
+              )}
+            </FetchWhen>
+            <FetchWhen state="failed">
+              {(_value, actions) => (
+                <button type="button" onClick={() => actions.reset()}>
+                  Reset
+                </button>
+              )}
+            </FetchWhen>
+          </section>
           <StatusMount render={StatusPanel} />
         </aside>
       </main>
