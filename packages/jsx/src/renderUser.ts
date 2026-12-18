@@ -388,3 +388,8 @@ export type WhenAnyOf<T> =
         props: { readonly states: readonly St[] } & WhenAnyContent<S, A, St>,
       ) => VNode
     : never;
+
+export type SnapshotOf<T> =
+  MachineOf<T> extends Machine<infer S, infer A> ? SnapshotWithActions<S, A> : never;
+
+export type RenderOf<T> = (props: SnapshotOf<T>) => VNode;

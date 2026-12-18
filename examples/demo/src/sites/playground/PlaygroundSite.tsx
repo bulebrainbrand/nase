@@ -1,5 +1,5 @@
-import { defineMachine, type Snapshot, type SnapshotWithActions } from "nase";
-import { createMount, h, type VNode } from "@nase/jsx";
+import { defineMachine } from "nase";
+import { createMount, h, type SnapshotOf, type VNode } from "@nase/jsx";
 
 type CounterValues = {
   counting: { count: number };
@@ -65,120 +65,114 @@ const plans: Array<{ id: Plan; label: string }> = [
   { id: "team", label: "Team" },
 ];
 
+function CounterPanel(props: SnapshotOf<typeof counterDefinition>): VNode {
+  return (
+    <section class="panel" data-panel="counter">
+      <h2>Counter</h2>
+      <p class="counter-value" data-count>
+        {props.value.count}
+      </p>
+      <div class="controls">
+        <button type="button" onClick={() => props.actions.decrement()}>
+          -1
+        </button>
+        <button type="button" onClick={() => props.actions.increment()}>
+          +1
+        </button>
+        <button type="button" onClick={() => props.actions.reset()}>
+          Reset
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function WizardPanel(props: SnapshotOf<typeof wizardDefinition>): VNode {
+  return (
+    <section class="panel" data-panel="wizard">
+      <h2>Form wizard</h2>
+      <p data-wizard-state>{`step: ${props.state}`}</p>
+      {props.state === "name" ? (
+        <div class="wizard-step">
+          <label>
+            Name
+            <input
+              type="text"
+              value={props.value.name}
+              placeholder="Ada"
+              onInput={(event: Event) =>
+                props.actions.setName((event.target as HTMLInputElement).value)
+              }
+            />
+          </label>
+          <div class="controls">
+            <button
+              type="button"
+              disabled={props.value.name.trim().length === 0}
+              onClick={() => props.actions.next()}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {props.state === "plan" ? (
+        <div class="wizard-step">
+          <p>{`Hi ${props.value.name}, pick a plan.`}</p>
+          <div class="controls">
+            {plans.map((plan) => (
+              <button
+                type="button"
+                class={props.value.plan === plan.id ? "is-selected" : undefined}
+                aria-pressed={props.value.plan === plan.id}
+                onClick={() => props.actions.choosePlan(plan.id)}
+              >
+                {plan.label}
+              </button>
+            ))}
+          </div>
+          <div class="controls">
+            <button type="button" onClick={() => props.actions.back()}>
+              Back
+            </button>
+            <button type="button" onClick={() => props.actions.next()}>
+              Next
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {props.state === "confirm" ? (
+        <div class="wizard-step">
+          <p data-wizard-summary>{`${props.value.name} / ${props.value.plan}`}</p>
+          <div class="controls">
+            <button type="button" onClick={() => props.actions.back()}>
+              Back
+            </button>
+            <button type="button" onClick={() => props.actions.submit()}>
+              Submit
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {props.state === "done" ? (
+        <div class="wizard-step">
+          <p data-wizard-done>{`Done: ${props.value.name} is on the ${props.value.plan} plan.`}</p>
+          <div class="controls">
+            <button type="button" onClick={() => props.actions.restart()}>
+              Restart
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 export function playgroundSite(): () => VNode {
   const counterMachine = counterDefinition.spawn();
   const wizardMachine = wizardDefinition.spawn();
   const CounterMount = createMount(counterMachine);
   const WizardMount = createMount(wizardMachine);
-
-  function CounterPanel(
-    props: SnapshotWithActions<Snapshot<CounterValues>, typeof counterMachine.actions>,
-  ): VNode {
-    return (
-      <section class="panel" data-panel="counter">
-        <h2>Counter</h2>
-        <p class="counter-value" data-count>
-          {props.value.count}
-        </p>
-        <div class="controls">
-          <button type="button" onClick={() => props.actions.decrement()}>
-            -1
-          </button>
-          <button type="button" onClick={() => props.actions.increment()}>
-            +1
-          </button>
-          <button type="button" onClick={() => props.actions.reset()}>
-            Reset
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  function WizardPanel(
-    props: SnapshotWithActions<Snapshot<WizardValues>, typeof wizardMachine.actions>,
-  ): VNode {
-    return (
-      <section class="panel" data-panel="wizard">
-        <h2>Form wizard</h2>
-        <p data-wizard-state>{`step: ${props.state}`}</p>
-        {props.state === "name" ? (
-          <div class="wizard-step">
-            <label>
-              Name
-              <input
-                type="text"
-                value={props.value.name}
-                placeholder="Ada"
-                onInput={(event: Event) =>
-                  props.actions.setName((event.target as HTMLInputElement).value)
-                }
-              />
-            </label>
-            <div class="controls">
-              <button
-                type="button"
-                disabled={props.value.name.trim().length === 0}
-                onClick={() => props.actions.next()}
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        ) : null}
-        {props.state === "plan" ? (
-          <div class="wizard-step">
-            <p>{`Hi ${props.value.name}, pick a plan.`}</p>
-            <div class="controls">
-              {plans.map((plan) => (
-                <button
-                  type="button"
-                  class={props.value.plan === plan.id ? "is-selected" : undefined}
-                  aria-pressed={props.value.plan === plan.id}
-                  onClick={() => props.actions.choosePlan(plan.id)}
-                >
-                  {plan.label}
-                </button>
-              ))}
-            </div>
-            <div class="controls">
-              <button type="button" onClick={() => props.actions.back()}>
-                Back
-              </button>
-              <button type="button" onClick={() => props.actions.next()}>
-                Next
-              </button>
-            </div>
-          </div>
-        ) : null}
-        {props.state === "confirm" ? (
-          <div class="wizard-step">
-            <p data-wizard-summary>{`${props.value.name} / ${props.value.plan}`}</p>
-            <div class="controls">
-              <button type="button" onClick={() => props.actions.back()}>
-                Back
-              </button>
-              <button type="button" onClick={() => props.actions.submit()}>
-                Submit
-              </button>
-            </div>
-          </div>
-        ) : null}
-        {props.state === "done" ? (
-          <div class="wizard-step">
-            <p
-              data-wizard-done
-            >{`Done: ${props.value.name} is on the ${props.value.plan} plan.`}</p>
-            <div class="controls">
-              <button type="button" onClick={() => props.actions.restart()}>
-                Restart
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </section>
-    );
-  }
 
   return () => (
     <section class="site" data-site="playground">
