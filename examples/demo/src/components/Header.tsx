@@ -6,13 +6,10 @@ const navItems: Array<{ site: SiteName; href: string; label: string }> = [
   { site: "home", href: "/", label: "Home" },
   { site: "article", href: "/article", label: "Article" },
   { site: "playground", href: "/playground", label: "Playground" },
-  { site: "routerIndex", href: "/router", label: "Router" },
+  { site: "router", href: "/router", label: "Router" },
 ];
 
 function isActive(current: SiteName, item: SiteName): boolean {
-  if (item === "routerIndex") {
-    return current === "routerIndex" || current === "routerDetail";
-  }
   return current === item;
 }
 

@@ -6,8 +6,15 @@ type ParamName<Path extends string> = Path extends `${string}/:${infer Name}/${i
     ? Name
     : never;
 
+type RequiredParamName<Path extends string> = Exclude<ParamName<Path>, `${string}?`>;
+
+type OptionalParamName<Path extends string> =
+  ParamName<Path> extends infer Name ? (Name extends `${infer Base}?` ? Base : never) : never;
+
 export type RouteParams<Path extends string> = {
-  readonly [K in ParamName<Path>]: string;
+  readonly [K in RequiredParamName<Path>]: string;
+} & {
+  readonly [K in OptionalParamName<Path>]?: string;
 };
 
 export type RouteValue<Path extends string> = {
@@ -51,12 +58,13 @@ export type RouterSnapshot<R extends RouterRoutes> =
 
 type RouteSegment =
   | { readonly kind: "static"; readonly value: string }
-  | { readonly kind: "param"; readonly name: string };
+  | { readonly kind: "param"; readonly name: string; readonly optional: boolean };
 
 export type CompiledRoute = {
   readonly name: string;
   readonly segments: readonly RouteSegment[];
   readonly staticCount: number;
+  readonly optionalCount: number;
 };
 
 type ParsedUrl = {
@@ -115,33 +123,59 @@ function parseUrl(input: string): ParsedUrl {
 }
 
 function compileRoute(name: string, pattern: string): CompiledRoute {
-  const segments = pathSegments(canonicalPath(pattern)).map<RouteSegment>((segment) =>
+  let optionalCount = 0;
+  const stripped = pathSegments(pattern).map((segment) => {
+    const optional = segment.startsWith(":") && segment.endsWith("?") && segment.length > 2;
+    if (optional) {
+      optionalCount += 1;
+      return segment.slice(0, -1);
+    }
+    if (optionalCount > 0) {
+      throw new Error(
+        `Optional parameters must be trailing segments in route "${name}": ${pattern}`,
+      );
+    }
+    return segment;
+  });
+  const canonical = pathSegments(canonicalPath(`/${stripped.join("/")}`));
+  const segments = canonical.map<RouteSegment>((segment, index) =>
     segment.startsWith(":")
-      ? { kind: "param", name: segment.slice(1) }
+      ? {
+          kind: "param",
+          name: segment.slice(1),
+          optional: index >= canonical.length - optionalCount,
+        }
       : { kind: "static", value: decodeSegment(segment) },
   );
   return {
     name,
     segments,
     staticCount: segments.filter((segment) => segment.kind === "static").length,
+    optionalCount,
   };
 }
 
 export function compileRoutes<R extends RouterRoutes>(routes: R): CompiledRoute[] {
   return Object.keys(routes)
     .map((name) => compileRoute(name, routes[name]))
-    .sort((left, right) => right.staticCount - left.staticCount);
+    .sort(
+      (left, right) =>
+        right.staticCount - left.staticCount || left.optionalCount - right.optionalCount,
+    );
 }
 
 function matchSegments(
   route: CompiledRoute,
   segments: readonly string[],
 ): Record<string, string> | null {
-  if (route.segments.length !== segments.length) {
+  if (
+    segments.length > route.segments.length ||
+    segments.length < route.segments.length - route.optionalCount
+  ) {
     return null;
   }
   const params = Object.create(null) as Record<string, string>;
-  for (let index = 0; index < route.segments.length; index += 1) {
+  for (let index = 0; index < segments.length; index += 1) {
     const pattern = route.segments[index];
     const segment = segments[index];
     if (pattern.kind === "static") {

@@ -179,6 +179,45 @@ describe("matchRoute", () => {
     ).toBe("7");
   });
 
+  it("matches a trailing optional parameter with and without a value", () => {
+    const optional = { router: "/router/:id?" } as const;
+
+    const without = matchRoute(optional, "/router");
+    expect(without.state).toBe("router");
+    expect(without.value.params).toEqual({});
+    expect(Object.hasOwn(without.value.params, "id")).toBe(false);
+
+    const withValue = matchRoute(optional, "/router/alpha");
+    expect(withValue.state).toBe("router");
+    expect(withValue.state === "router" ? withValue.value.params.id : null).toBe("alpha");
+
+    expect(matchRoute(optional, "/router/alpha/beta").state).toBe("notFound");
+    expect(matchRoute(optional, "/other").state).toBe("notFound");
+  });
+
+  it("fills multiple trailing optional parameters from the left", () => {
+    const optional = { pair: "/pair/:left?/:right?" } as const;
+
+    expect(matchRoute(optional, "/pair").value.params).toEqual({});
+    expect(matchRoute(optional, "/pair/a").value.params).toEqual({ left: "a" });
+    expect(matchRoute(optional, "/pair/a/b").value.params).toEqual({ left: "a", right: "b" });
+  });
+
+  it("prefers a required route over an optional one for the same path", () => {
+    const snapshot = matchRoute({ optional: "/router/:id?", index: "/router" } as const, "/router");
+
+    expect(snapshot.state).toBe("index");
+  });
+
+  it("rejects optional parameters that are not trailing", () => {
+    expect(() => matchRoute({ bad: "/:lang?/about" } as const, "/about")).toThrow(
+      'Optional parameters must be trailing segments in route "bad": /:lang?/about',
+    );
+    expect(() => matchRoute({ bad: "/:lang?/:id" } as const, "/en/1")).toThrow(
+      "Optional parameters must be trailing",
+    );
+  });
+
   it("stores prototype-sensitive parameter names as own properties", () => {
     const snapshot = matchRoute({ proto: "/:__proto__" } as const, "/value");
 
