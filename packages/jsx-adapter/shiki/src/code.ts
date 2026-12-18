@@ -27,7 +27,13 @@ const SPECIAL_THEMES = new Set(["none"]);
 let defaultHighlighter: Promise<ShikiHighlighter> | null = null;
 
 function getDefaultHighlighter(): Promise<ShikiHighlighter> {
-  defaultHighlighter ??= createHighlighter({ langs: [], themes: [] });
+  if (!defaultHighlighter) {
+    const promise = createHighlighter({ langs: [], themes: [] });
+    defaultHighlighter = promise;
+    promise.catch(() => {
+      defaultHighlighter = null;
+    });
+  }
   return defaultHighlighter;
 }
 
@@ -78,14 +84,25 @@ type CodeRecord = {
   props: CodeProps;
   signal: AbortSignal;
   generation: number;
+  code: string;
   rendered: VNode;
 };
+
+function rawFallback(code: string): VNode {
+  return h("pre", null, h("code", null, code));
+}
 
 const records = new WeakMap<HTMLElement, CodeRecord>();
 
 function renderCode(el: HTMLElement, record: CodeRecord): void {
   const generation = ++record.generation;
   const { code, highlighter, options } = splitCodeProps(record.props);
+  if (record.code !== code) {
+    record.code = code;
+    const fallback = rawFallback(code);
+    patch(record.rendered, fallback, el);
+    record.rendered = fallback;
+  }
   const highlighterPromise = highlighter ? Promise.resolve(highlighter) : getDefaultHighlighter();
   highlighterPromise
     .then((resolved) => highlight(resolved, code, options))
@@ -109,7 +126,8 @@ export function Code(props: CodeProps): VNode {
         props,
         signal,
         generation: 0,
-        rendered: h("pre", null, h("code", null, props.code)),
+        code: props.code,
+        rendered: rawFallback(props.code),
       };
       records.set(el, record);
       mount(record.rendered, el);

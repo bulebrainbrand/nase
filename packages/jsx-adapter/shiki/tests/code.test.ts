@@ -188,6 +188,8 @@ describe("Code", () => {
     const next = render("second");
     patch(vnode, next, container);
     vnode = next;
+    expect(container.textContent).toBe("second");
+    expect(container.querySelector("pre.shiki")).toBeNull();
     await flush();
     expect(container.querySelector("pre")!.textContent).toBe("ts:second");
     expect(loadTheme).toHaveBeenCalledTimes(2);
@@ -286,6 +288,65 @@ describe("Code", () => {
     expect(firstContainer.querySelector("pre")!.textContent).toBe("ts:one");
     expect(secondContainer.querySelector("pre")!.textContent).toBe("ts:two");
     expect(loadTheme).toHaveBeenCalledTimes(2);
+    unmount(first);
+    unmount(second);
+  });
+
+  it("shows the new code as fallback when highlighting the update fails", async () => {
+    const { highlighter, codeToHast } = createFakeHighlighter();
+    codeToHast.mockImplementation((code: string, options: CodeToHastOptions) => {
+      if (code === "second") {
+        throw new Error("boom");
+      }
+      return createHast(code, options);
+    });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const render = (code: string) =>
+      h("div", null, renderCode({ highlighter, code, lang: "ts", theme: "github-dark" }));
+    const first = render("first");
+    mount(first, container);
+    await flush();
+    expect(container.querySelector("pre")!.textContent).toBe("ts:first");
+
+    const second = render("second");
+    patch(first, second, container);
+    expect(container.textContent).toBe("second");
+    await flush();
+
+    expect(container.textContent).toBe("second");
+    expect(container.querySelector("pre.shiki")).toBeNull();
+    unmount(second);
+  });
+
+  it("retries default highlighter initialization after a failure", async () => {
+    vi.resetModules();
+    const { Code: FreshCode } = await import("../src/code");
+    const loadTheme = vi.fn(async () => {});
+    const loadLanguage = vi.fn(async () => {});
+    const codeToHast = vi.fn((code: string, options: CodeToHastOptions) =>
+      createHast(code, options),
+    );
+    createHighlighterMock
+      .mockRejectedValueOnce(new Error("init failed"))
+      .mockResolvedValue({ loadTheme, loadLanguage, codeToHast });
+    const render = (code: string) => h(FreshCode, { code, lang: "ts", theme: "github-dark" });
+    const firstContainer = document.createElement("div");
+    const secondContainer = document.createElement("div");
+    document.body.append(firstContainer, secondContainer);
+    const first = render("one");
+    mount(first, firstContainer);
+    await flush();
+
+    expect(firstContainer.textContent).toBe("one");
+    expect(createHighlighterMock).toHaveBeenCalledTimes(1);
+
+    const second = render("two");
+    mount(second, secondContainer);
+    await flush();
+
+    expect(createHighlighterMock).toHaveBeenCalledTimes(2);
+    expect(secondContainer.querySelector("pre")!.textContent).toBe("ts:two");
     unmount(first);
     unmount(second);
   });

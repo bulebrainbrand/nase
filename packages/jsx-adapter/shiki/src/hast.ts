@@ -44,11 +44,11 @@ function convertChild(node: unknown): VNodeChild {
   }
   if (node.type === "element") {
     const children = Array.isArray(node.children) ? node.children.map(convertChild) : [];
-    return h(node.tagName as string, convertProperties(node.properties), ...children);
+    return h(node.tagName as string, convertProperties(node.properties), children);
   }
   if (node.type === "root") {
     const children = Array.isArray(node.children) ? node.children.map(convertChild) : [];
-    return h(Fragment, null, ...children);
+    return h(Fragment, null, children);
   }
   return null;
 }
@@ -61,5 +61,5 @@ export function hastToVNode(root: unknown): VNode {
   if (children.length === 1 && isRecord(children[0])) {
     return children[0] as unknown as VNode;
   }
-  return h(Fragment, null, ...children);
+  return h(Fragment, null, children);
 }

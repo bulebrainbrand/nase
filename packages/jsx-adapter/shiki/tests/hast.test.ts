@@ -97,4 +97,15 @@ describe("hastToVNode", () => {
     expect(mixedContainer.innerHTML).toBe("a<b></b>");
     unmount(mixed);
   });
+
+  it("converts very large child lists without spreading arguments", () => {
+    const children = Array.from({ length: 200_000 }, () => ({ type: "text", value: "x" }));
+    const vnode = hastToVNode({
+      type: "root",
+      children: [{ type: "element", tagName: "pre", children }],
+    });
+
+    expect(vnode.type).toBe("pre");
+    expect(vnode.children.length).toBeGreaterThan(0);
+  });
 });
