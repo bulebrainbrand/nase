@@ -25,7 +25,7 @@ type Listener<SnapshotType extends SnapshotLike> = {
   snapshot: SnapshotType;
 };
 
-function sameTuple(a: readonly unknown[], b: readonly unknown[]): boolean {
+function sameTuple(a: readonly [unknown, unknown], b: readonly [unknown, unknown]): boolean {
   return Object.is(a[0], b[0]) && Object.is(a[1], b[1]);
 }
 
@@ -64,14 +64,8 @@ export function combine<M1 extends Machine<any, any>, M2 extends Machine<any, an
       for (const listener of Array.from(listeners)) {
         const snapshot = read();
         if (
-          sameTuple(
-            listener.snapshot.state as readonly unknown[],
-            snapshot.state as readonly unknown[],
-          ) &&
-          sameTuple(
-            listener.snapshot.value as readonly unknown[],
-            snapshot.value as readonly unknown[],
-          )
+          sameTuple(listener.snapshot.state, snapshot.state) &&
+          sameTuple(listener.snapshot.value, snapshot.value)
         ) {
           continue;
         }
