@@ -14,26 +14,34 @@ type Values = {
 
 const fetchDefinition = defineMachine<Values>()({
   initial: { state: "idle", value: null },
-  transitions: {
+  states: {
     idle: {
-      fetch: (_curr, url: string): Snapshot<Values> => ({
-        state: "pending",
-        value: { url },
-      }),
+      transitions: {
+        fetch: (_curr, url: string): Snapshot<Values> => ({
+          state: "pending",
+          value: { url },
+        }),
+      },
     },
     pending: {
-      succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
-      fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
-      reload: (_curr, url: string): Snapshot<Values> => ({
-        state: "pending",
-        value: { url },
-      }),
+      transitions: {
+        succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
+        fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
+        reload: (_curr, url: string): Snapshot<Values> => ({
+          state: "pending",
+          value: { url },
+        }),
+      },
     },
     success: {
-      reset: (): Snapshot<Values> => ({ state: "idle", value: null }),
+      transitions: {
+        reset: (): Snapshot<Values> => ({ state: "idle", value: null }),
+      },
     },
     failed: {
-      reset: (): Snapshot<Values> => ({ state: "idle", value: null }),
+      transitions: {
+        reset: (): Snapshot<Values> => ({ state: "idle", value: null }),
+      },
     },
   },
 });
@@ -381,15 +389,21 @@ describe("whenAny", () => {
     type ToggleValues = { idle: null; a: null; b: null };
     const toggle = defineMachine<ToggleValues>()({
       initial: { state: "idle", value: null },
-      transitions: {
+      states: {
         idle: {
-          start: (): Snapshot<ToggleValues> => ({ state: "a", value: null }),
+          transitions: {
+            start: (): Snapshot<ToggleValues> => ({ state: "a", value: null }),
+          },
         },
         a: {
-          next: (): Snapshot<ToggleValues> => ({ state: "b", value: null }),
+          transitions: {
+            next: (): Snapshot<ToggleValues> => ({ state: "b", value: null }),
+          },
         },
         b: {
-          stop: (): Snapshot<ToggleValues> => ({ state: "idle", value: null }),
+          transitions: {
+            stop: (): Snapshot<ToggleValues> => ({ state: "idle", value: null }),
+          },
         },
       },
     }).spawn();

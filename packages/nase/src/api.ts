@@ -5,25 +5,25 @@ import type {
   MachineFactory,
   Snapshot,
   TransitionFn,
-  TransitionsByState,
+  StatesByState,
   User,
 } from "./machine";
 
 export interface DefineMachine {
-  <ValueByState extends Record<string, unknown>, T extends TransitionsByState<ValueByState>>(
+  <ValueByState extends Record<string, unknown>, T extends StatesByState<ValueByState>>(
     definition: MachineDefinition<ValueByState, T>,
   ): MachineFactory<ValueByState, T>;
-  <ValueByState extends Record<string, unknown>>(): <T extends TransitionsByState<ValueByState>>(
+  <ValueByState extends Record<string, unknown>>(): <T extends StatesByState<ValueByState>>(
     definition: MachineDefinition<ValueByState, T>,
   ) => MachineFactory<ValueByState, T>;
 }
 
 export interface CreateMachine {
-  <ValueByState extends Record<string, unknown>, T extends TransitionsByState<ValueByState>>(
+  <ValueByState extends Record<string, unknown>, T extends StatesByState<ValueByState>>(
     definition: MachineDefinition<ValueByState, T>,
     initial?: Snapshot<ValueByState>,
   ): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
-  <ValueByState extends Record<string, unknown>>(): <T extends TransitionsByState<ValueByState>>(
+  <ValueByState extends Record<string, unknown>>(): <T extends StatesByState<ValueByState>>(
     definition: MachineDefinition<ValueByState, T>,
     initial?: Snapshot<ValueByState>,
   ) => Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
@@ -36,7 +36,7 @@ type Listener<SnapshotType> = {
 
 function createMachineInstance<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsByState<ValueByState>,
+  T extends StatesByState<ValueByState>,
 >(
   definition: MachineDefinition<ValueByState, T>,
   strict: boolean,
@@ -46,6 +46,15 @@ function createMachineInstance<
   type InstanceActions = ActionsByState<ValueByState, T>;
   type ActionMap = Partial<Record<string, Record<string, (...args: any[]) => void>>>;
 
+  const runAssert = (snapshot: InstanceSnapshot): void => {
+    if (!strict) {
+      return;
+    }
+    const assert = definition.states[snapshot.state].assert;
+    assert?.(snapshot);
+  };
+
+  runAssert(initial);
   let current = initial;
   const listeners = new Set<Listener<InstanceSnapshot>>();
   const actionMap = Object.create(null) as ActionMap;
@@ -77,12 +86,10 @@ function createMachineInstance<
     });
   };
 
-  for (const state of Object.keys(definition.transitions)) {
-    const transitions = definition.transitions[state as keyof ValueByState & string] as
-      | Record<string, TransitionFn<InstanceSnapshot, InstanceSnapshot, any[]>>
-      | undefined;
+  for (const state of Object.keys(definition.states)) {
+    const transitionMap = definition.states[state as keyof ValueByState & string]
+      .transitions as Record<string, TransitionFn<InstanceSnapshot, InstanceSnapshot, any[]>>;
     const stateActions: Record<string, (...args: any[]) => void> = {};
-    const transitionMap = transitions ?? {};
     for (const name of Object.keys(transitionMap)) {
       const transition = transitionMap[name];
       stateActions[name] = (...args: any[]) => {
@@ -96,6 +103,7 @@ function createMachineInstance<
         }
         const prev = current;
         const next = transition(prev, ...args);
+        runAssert(next);
         current = next;
         actionsOf(next.state);
         if (!Object.is(prev.state, next.state) || !Object.is(prev.value, next.value)) {
@@ -163,7 +171,7 @@ export function createMachineApi(strict: boolean): {
     | ((definition: MachineDefinition<any, any>) => MachineFactory<any, any>) => {
     const build = (source: MachineDefinition<any, any>): MachineFactory<any, any> => ({
       initial: source.initial,
-      transitions: source.transitions,
+      states: source.states,
       spawn: (initial?: Snapshot<any>) => createMachineInstance(source, strict, initial),
     });
     if (definition) {

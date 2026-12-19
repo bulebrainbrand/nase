@@ -20,31 +20,43 @@ type LangValues = { js: void; ts: void };
 
 const fetchDefinition = defineMachine<FetchValues>()({
   initial: { state: "idle" },
-  transitions: {
+  states: {
     idle: {
-      fetch: (_curr, url: string) => ({ state: "pending", value: { url } }),
+      transitions: {
+        fetch: (_curr, url: string) => ({ state: "pending", value: { url } }),
+      },
     },
     pending: {
-      succeed: (_curr, data: unknown) => ({ state: "success", value: { data } }),
-      fail: (_curr, error: unknown) => ({ state: "failed", value: { error } }),
+      transitions: {
+        succeed: (_curr, data: unknown) => ({ state: "success", value: { data } }),
+        fail: (_curr, error: unknown) => ({ state: "failed", value: { error } }),
+      },
     },
     success: {
-      reset: () => ({ state: "idle" }),
+      transitions: {
+        reset: () => ({ state: "idle" }),
+      },
     },
     failed: {
-      reset: () => ({ state: "idle" }),
+      transitions: {
+        reset: () => ({ state: "idle" }),
+      },
     },
   },
 });
 
 const langDefinition = defineMachine<LangValues>()({
   initial: { state: "js" },
-  transitions: {
+  states: {
     js: {
-      toggle: () => ({ state: "ts" }),
+      transitions: {
+        toggle: () => ({ state: "ts" }),
+      },
     },
     ts: {
-      toggle: () => ({ state: "js" }),
+      transitions: {
+        toggle: () => ({ state: "js" }),
+      },
     },
   },
 });
@@ -52,8 +64,8 @@ const langDefinition = defineMachine<LangValues>()({
 const snippets = [
   {
     title: "defineMachine",
-    js: "const counter = defineMachine({ initial, transitions });\nconst machine = counter.spawn();",
-    ts: "const counter = defineMachine<State, number>()({ initial, transitions });\nconst machine = counter.spawn();",
+    js: "const counter = defineMachine({ initial, states });\nconst machine = counter.spawn();",
+    ts: "const counter = defineMachine<CounterValues>()({ initial, states });\nconst machine = counter.spawn();",
   },
   {
     title: "actions",

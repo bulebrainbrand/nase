@@ -5,12 +5,16 @@ export type ThemeValues = { light: void; dark: void };
 
 export const themeMachine = createMachine<ThemeValues>()({
   initial: { state: "light" },
-  transitions: {
+  states: {
     light: {
-      toggle: () => ({ state: "dark" }),
+      transitions: {
+        toggle: () => ({ state: "dark" }),
+      },
     },
     dark: {
-      toggle: () => ({ state: "light" }),
+      transitions: {
+        toggle: () => ({ state: "light" }),
+      },
     },
   },
 });

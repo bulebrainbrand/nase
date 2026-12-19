@@ -91,32 +91,40 @@ type AnyEndpointFn = (
 
 const endpointDefinition = defineMachine<InternalValues>()({
   initial: { state: "pending", value: { input: {}, attempt: 0 } },
-  transitions: {
+  states: {
     pending: {
-      cancel: (curr) => ({
-        state: "cancelled",
-        value: { input: curr.value.input, attempt: curr.value.attempt },
-      }),
-      resolve: (_curr, value: AnyValue) => ({ state: "success", value }),
-      reject: (_curr, value: AnyValue) => ({ state: "error", value }),
+      transitions: {
+        cancel: (curr) => ({
+          state: "cancelled",
+          value: { input: curr.value.input, attempt: curr.value.attempt },
+        }),
+        resolve: (_curr, value: AnyValue) => ({ state: "success", value }),
+        reject: (_curr, value: AnyValue) => ({ state: "error", value }),
+      },
     },
     success: {
-      retry: (curr) => ({
-        state: "pending",
-        value: { input: curr.value.input, attempt: curr.value.attempt + 1 },
-      }),
+      transitions: {
+        retry: (curr) => ({
+          state: "pending",
+          value: { input: curr.value.input, attempt: curr.value.attempt + 1 },
+        }),
+      },
     },
     error: {
-      retry: (curr) => ({
-        state: "pending",
-        value: { input: curr.value.input, attempt: curr.value.attempt + 1 },
-      }),
+      transitions: {
+        retry: (curr) => ({
+          state: "pending",
+          value: { input: curr.value.input, attempt: curr.value.attempt + 1 },
+        }),
+      },
     },
     cancelled: {
-      retry: (curr) => ({
-        state: "pending",
-        value: { input: curr.value.input, attempt: curr.value.attempt + 1 },
-      }),
+      transitions: {
+        retry: (curr) => ({
+          state: "pending",
+          value: { input: curr.value.input, attempt: curr.value.attempt + 1 },
+        }),
+      },
     },
   },
 });

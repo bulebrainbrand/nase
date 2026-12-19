@@ -31,70 +31,86 @@ const fetchDefinition = defineMachine<FetchValues>()({
   initial: {
     state: "idle",
   },
-  transitions: {
+  states: {
     idle: {
-      fetch: (_curr, url: string) => ({
-        state: "pending",
-        value: { url },
-      }),
+      transitions: {
+        fetch: (_curr, url: string) => ({
+          state: "pending",
+          value: { url },
+        }),
+      },
     },
     pending: {
-      succeed: (_curr, data: unknown) => ({
-        state: "success",
-        value: { data },
-      }),
-      fail: (_curr, error: unknown) => ({
-        state: "failed",
-        value: { error },
-      }),
+      transitions: {
+        succeed: (_curr, data: unknown) => ({
+          state: "success",
+          value: { data },
+        }),
+        fail: (_curr, error: unknown) => ({
+          state: "failed",
+          value: { error },
+        }),
+      },
     },
     success: {
-      reset: () => ({
-        state: "idle",
-      }),
+      transitions: {
+        reset: () => ({
+          state: "idle",
+        }),
+      },
     },
     failed: {
-      reset: () => ({
-        state: "idle",
-      }),
+      transitions: {
+        reset: () => ({
+          state: "idle",
+        }),
+      },
     },
   },
 });
 
 export const themeMachine = createMachine<ThemeValues>()({
   initial: { state: "light" },
-  transitions: {
+  states: {
     light: {
-      toggle: () => ({
-        state: "dark",
-      }),
+      transitions: {
+        toggle: () => ({
+          state: "dark",
+        }),
+      },
     },
     dark: {
-      toggle: () => ({
-        state: "light",
-      }),
+      transitions: {
+        toggle: () => ({
+          state: "light",
+        }),
+      },
     },
   },
 });
 
 const langDefinition = defineMachine<LangValues>()({
   initial: { state: "js" },
-  transitions: {
+  states: {
     js: {
-      setLang: (_curr, lang: "js" | "ts") => ({
-        state: lang,
-      }),
-      toggle: () => ({
-        state: "ts",
-      }),
+      transitions: {
+        setLang: (_curr, lang: "js" | "ts") => ({
+          state: lang,
+        }),
+        toggle: () => ({
+          state: "ts",
+        }),
+      },
     },
     ts: {
-      setLang: (_curr, lang: "js" | "ts") => ({
-        state: lang,
-      }),
-      toggle: () => ({
-        state: "js",
-      }),
+      transitions: {
+        setLang: (_curr, lang: "js" | "ts") => ({
+          state: lang,
+        }),
+        toggle: () => ({
+          state: "js",
+        }),
+      },
     },
   },
 });
@@ -108,8 +124,8 @@ const articleValue: ArticleValue = {
   snippets: [
     {
       title: "defineMachine",
-      js: "const counter = defineMachine({ initial, transitions });\nconst machine = counter.spawn();",
-      ts: "const counter = defineMachine<State, number>()({ initial, transitions });\nconst machine = counter.spawn();",
+      js: "const counter = defineMachine({ initial, states });\nconst machine = counter.spawn();",
+      ts: "const counter = defineMachine<CounterValues>()({ initial, states });\nconst machine = counter.spawn();",
     },
     {
       title: "actions",
@@ -126,8 +142,10 @@ const articleValue: ArticleValue = {
 
 const articleDefinition = defineMachine<ArticleValues>()({
   initial: { state: "ready", value: articleValue },
-  transitions: {
-    ready: {},
+  states: {
+    ready: {
+      transitions: {},
+    },
   },
 });
 

@@ -15,27 +15,31 @@ type CounterValues = { idle: CounterValue; running: CounterValue };
 
 const counterDefinition = defineMachine<CounterValues>()({
   initial: { state: "idle", value: { count: 0 } },
-  transitions: {
+  states: {
     idle: {
-      start: (curr): Snapshot<CounterValues> => ({
-        state: "running",
-        value: curr.value,
-      }),
-      increment: (curr, amount: number): Snapshot<CounterValues> => ({
-        state: curr.state,
-        value: { count: curr.value.count + amount },
-      }),
-      guard: (curr): Snapshot<CounterValues> => curr,
-      same: (curr): Snapshot<CounterValues> => ({
-        state: curr.state,
-        value: { count: curr.value.count },
-      }),
+      transitions: {
+        start: (curr): Snapshot<CounterValues> => ({
+          state: "running",
+          value: curr.value,
+        }),
+        increment: (curr, amount: number): Snapshot<CounterValues> => ({
+          state: curr.state,
+          value: { count: curr.value.count + amount },
+        }),
+        guard: (curr): Snapshot<CounterValues> => curr,
+        same: (curr): Snapshot<CounterValues> => ({
+          state: curr.state,
+          value: { count: curr.value.count },
+        }),
+      },
     },
     running: {
-      increment: (curr, amount: number): Snapshot<CounterValues> => ({
-        state: curr.state,
-        value: { count: curr.value.count + amount },
-      }),
+      transitions: {
+        increment: (curr, amount: number): Snapshot<CounterValues> => ({
+          state: curr.state,
+          value: { count: curr.value.count + amount },
+        }),
+      },
     },
   },
 });
@@ -44,22 +48,26 @@ type NumberValues = { idle: number; ready: number };
 
 const numberDefinition = defineMachine<NumberValues>()({
   initial: { state: "idle", value: 0 },
-  transitions: {
+  states: {
     idle: {
-      set: (_curr, value: number): Snapshot<NumberValues> => ({
-        state: "ready",
-        value,
-      }),
-      noop: (curr): Snapshot<NumberValues> => ({
-        state: curr.state,
-        value: curr.value,
-      }),
+      transitions: {
+        set: (_curr, value: number): Snapshot<NumberValues> => ({
+          state: "ready",
+          value,
+        }),
+        noop: (curr): Snapshot<NumberValues> => ({
+          state: curr.state,
+          value: curr.value,
+        }),
+      },
     },
     ready: {
-      noop: (curr): Snapshot<NumberValues> => ({
-        state: curr.state,
-        value: curr.value,
-      }),
+      transitions: {
+        noop: (curr): Snapshot<NumberValues> => ({
+          state: curr.state,
+          value: curr.value,
+        }),
+      },
     },
   },
 });
@@ -352,12 +360,14 @@ describe("machine", () => {
   it("supports direct definition, factory and createMachine forms", () => {
     const directFactory = defineMachine<{ idle: number }>()({
       initial: { state: "idle" as const, value: 0 },
-      transitions: {
+      states: {
         idle: {
-          add: (curr, amount: number) => ({
-            state: curr.state,
-            value: curr.value + amount,
-          }),
+          transitions: {
+            add: (curr, amount: number) => ({
+              state: curr.state,
+              value: curr.value + amount,
+            }),
+          },
         },
       },
     });
@@ -372,14 +382,18 @@ describe("machine", () => {
       { ready: string },
       {
         ready: {
-          reset: (curr: SnapshotFor<{ ready: string }, "ready">) => Snapshot<{ ready: string }>;
+          transitions: {
+            reset: (curr: SnapshotFor<{ ready: string }, "ready">) => Snapshot<{ ready: string }>;
+          };
         };
       }
     >({
       initial: { state: "ready" as const, value: "ok" },
-      transitions: {
+      states: {
         ready: {
-          reset: (curr) => ({ state: curr.state, value: "reset" }),
+          transitions: {
+            reset: (curr) => ({ state: curr.state, value: "reset" }),
+          },
         },
       },
     });
@@ -390,12 +404,16 @@ describe("machine", () => {
 
     const curried = createMachine<{ light: void; dark: void }>()({
       initial: { state: "light" },
-      transitions: {
+      states: {
         light: {
-          toggle: () => ({ state: "dark" }),
+          transitions: {
+            toggle: () => ({ state: "dark" }),
+          },
         },
         dark: {
-          toggle: () => ({ state: "light" }),
+          transitions: {
+            toggle: () => ({ state: "light" }),
+          },
         },
       },
     });
@@ -488,12 +506,16 @@ describe("machine", () => {
     type Values = { light: void; dark: void };
     const definition = defineMachine<Values>()({
       initial: { state: "light" },
-      transitions: {
+      states: {
         light: {
-          toggle: () => ({ state: "dark" }),
+          transitions: {
+            toggle: () => ({ state: "dark" }),
+          },
         },
         dark: {
-          toggle: () => ({ state: "light" }),
+          transitions: {
+            toggle: () => ({ state: "light" }),
+          },
         },
       },
     });
@@ -510,10 +532,13 @@ describe("machine", () => {
     type Values = { idle: number; ready: number };
     const definition = defineMachine<Values>()({
       initial: { state: "idle", value: 0 },
-      transitions: {
+      states: {
         idle: {
-          ready: () => ({ state: "ready", value: 1 }),
+          transitions: {
+            ready: () => ({ state: "ready", value: 1 }),
+          },
         },
+        ready: { transitions: {} },
       },
     });
     const machine = definition.spawn();
@@ -534,7 +559,7 @@ describe("machine", () => {
 
     const emptyDefinition = defineMachine<{ ready: number }>()({
       initial: { state: "ready", value: 1 },
-      transitions: {},
+      states: { ready: { transitions: {} } },
     });
     const empty = emptyDefinition.spawn();
 
@@ -549,10 +574,13 @@ describe("machine", () => {
     }) as Snapshot<Values>;
     const definition = defineMachine<Values>()({
       initial: { state: "idle", value: 0 },
-      transitions: {
+      states: {
         idle: {
-          ready: () => readySnapshot,
+          transitions: {
+            ready: () => readySnapshot,
+          },
         },
+        ready: { transitions: {} },
       },
     });
     const machine = definition.spawn();
@@ -573,12 +601,16 @@ describe("machine", () => {
     type Values = { toString: number; __proto__: number };
     const definition = defineMachine<Values>()({
       initial: { state: "toString", value: 0 },
-      transitions: {
+      states: {
         toString: {
-          next: (): Snapshot<Values> => ({ state: "__proto__", value: 1 }),
+          transitions: {
+            next: (): Snapshot<Values> => ({ state: "__proto__", value: 1 }),
+          },
         },
         ["__proto__"]: {
-          back: (): Snapshot<Values> => ({ state: "toString", value: 2 }),
+          transitions: {
+            back: (): Snapshot<Values> => ({ state: "toString", value: 2 }),
+          },
         },
       },
     });
@@ -596,46 +628,31 @@ describe("machine", () => {
 
     const emptyToString = defineMachine<{ toString: void }>()({
       initial: { state: "toString" },
-      transitions: {},
+      states: { toString: { transitions: {} } },
     }).spawn();
     const emptyProto = defineMachine<{ __proto__: void }>()({
       initial: { state: "__proto__" },
-      transitions: {},
+      states: { ["__proto__"]: { transitions: {} } },
     }).spawn();
 
     expect(emptyToString.actions.toString).toEqual({});
     expect(emptyProto.actions["__proto__"]).toEqual({});
   });
 
-  it("treats explicitly undefined transitions as an empty map", () => {
-    type Values = { idle: number; ready: number };
-    const definition = defineMachine<Values>()({
-      initial: { state: "idle", value: 0 },
-      transitions: {
-        idle: {
-          ready: (): Snapshot<Values> => ({ state: "ready", value: 1 }),
-        },
-        ready: undefined,
-      },
-    });
-    const machine = definition.spawn();
-
-    expect(machine.actions.ready).toEqual({});
-    machine.actions.idle.ready();
-    expect(machine.getSnapshot()).toEqual({ state: "ready", value: 1 });
-    expect(machine.actions.ready).toEqual({});
-  });
-
   it("presents void-state snapshots without adding a value field", async () => {
     type Values = { light: void; dark: void };
     const definition = defineMachine<Values>()({
       initial: { state: "light" },
-      transitions: {
+      states: {
         light: {
-          toggle: () => ({ state: "dark" }),
+          transitions: {
+            toggle: () => ({ state: "dark" }),
+          },
         },
         dark: {
-          toggle: () => ({ state: "light" }),
+          transitions: {
+            toggle: () => ({ state: "light" }),
+          },
         },
       },
     });
