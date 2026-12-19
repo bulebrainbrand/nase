@@ -105,7 +105,6 @@ function createMachineInstance<
         const next = transition(prev, ...args);
         runAssert(next);
         current = next;
-        actionsOf(next.state);
         if (!Object.is(prev.state, next.state) || !Object.is(prev.value, next.value)) {
           notify();
         }
@@ -113,7 +112,6 @@ function createMachineInstance<
     }
     actionMap[state] = stateActions;
   }
-  actionsOf(initial.state);
 
   const present = (
     snapshot: InstanceSnapshot,
