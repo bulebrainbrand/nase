@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { defineMachine, type Snapshot, type SnapshotWithActions } from "../src/machine";
+import { defineMachine, type Snapshot, type SnapshotWithActions } from "../src/index";
 import { when, whenAny } from "../src/when";
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));

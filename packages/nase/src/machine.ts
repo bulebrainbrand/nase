@@ -1,5 +1,3 @@
-import { createMachineApi } from "./api";
-
 export type Snapshot<ValueByState extends Record<string, unknown>> = {
   [S in keyof ValueByState & string]: ValueByState[S] extends void
     ? {
@@ -100,5 +98,3 @@ export interface MachineFactory<
     initial?: Snapshot<ValueByState>,
   ): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
 }
-
-export const { defineMachine, createMachine } = createMachineApi(false);
