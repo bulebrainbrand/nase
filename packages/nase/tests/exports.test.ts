@@ -202,4 +202,31 @@ describe("strict state asserts", () => {
     expect(editing.getSnapshot()).toEqual({ state: "saved", value: { text: "abcd" } });
     expect(assertSpy).not.toHaveBeenCalled();
   });
+  it("passes snapshot extra fields to asserts in the development entry", () => {
+    type Extra = { readonly revision: number };
+    const definition = naseDev.defineMachine<DocValues, Extra>()({
+      initial: { state: "editing", value: { text: "" }, revision: 0 },
+      states: {
+        editing: {
+          transitions: {
+            save: (curr) => ({ ...curr, state: "saved", value: curr.value }),
+          },
+        },
+        saved: {
+          assert: (snapshot) => {
+            expectTypeOf(snapshot.revision).toEqualTypeOf<number>();
+            if (snapshot.revision < 0) {
+              throw new Error("revision must not be negative");
+            }
+          },
+          transitions: {},
+        },
+      },
+    });
+
+    expect(() =>
+      definition.spawn({ state: "saved", value: { text: "hi" }, revision: -1 }),
+    ).toThrowError("revision must not be negative");
+    expect(definition.spawn().getSnapshot().revision).toBe(0);
+  });
 });

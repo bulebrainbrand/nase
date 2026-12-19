@@ -124,4 +124,70 @@ describe("mount type utilities", () => {
     expectTypeOf(MachineRender).not.toBeAny();
     expectTypeOf(RenderPanel).not.toBeAny();
   });
+  it("keeps snapshot extra fields through mount type utilities", () => {
+    type ExtraValues = { editing: { text: string }; saved: { text: string } };
+    type Extra = { readonly revision: number };
+    const extraDefinition = defineMachine<ExtraValues, Extra>()({
+      initial: { state: "editing", value: { text: "" }, revision: 0 },
+      states: {
+        editing: {
+          transitions: {
+            save: (curr): Snapshot<ExtraValues, Extra> => ({
+              ...curr,
+              state: "saved",
+              value: curr.value,
+            }),
+          },
+        },
+        saved: { transitions: {} },
+      },
+    });
+    const machine = extraDefinition.spawn();
+    const DefinitionMount: MountOf<typeof extraDefinition> = createMount(machine);
+    const MachineMount: MountOf<typeof machine> = createMount(machine);
+    const DefinitionWhen: WhenOf<typeof extraDefinition> = createWhen(machine);
+    const MachineWhenAny: WhenAnyOf<typeof machine> = createWhenAny(machine);
+
+    expectTypeOf<SnapshotOf<typeof extraDefinition>["revision"]>().toEqualTypeOf<number>();
+    expectTypeOf<SnapshotOf<typeof machine>["revision"]>().toEqualTypeOf<number>();
+    expectTypeOf(DefinitionMount).toEqualTypeOf<MountOf<typeof machine>>();
+    expectTypeOf(MachineMount).toEqualTypeOf<MountOf<typeof extraDefinition>>();
+
+    const RenderPanel: RenderOf<typeof extraDefinition> = (props) => {
+      expectTypeOf(props.revision).toEqualTypeOf<number>();
+      return h("p", null, `${props.state}:${props.revision}`);
+    };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mount(
+      h(
+        "div",
+        null,
+        DefinitionMount({
+          render: (snapshot) => {
+            expectTypeOf(snapshot.revision).toEqualTypeOf<number>();
+            return RenderPanel(snapshot);
+          },
+        }),
+        DefinitionWhen({
+          state: "editing",
+          children: (initial) => {
+            expectTypeOf(initial.revision).toEqualTypeOf<number>();
+            return (value) => h("p", null, value.text);
+          },
+        }),
+        MachineWhenAny({
+          states: ["editing", "saved"],
+          render: (snapshot) => {
+            expectTypeOf(snapshot.revision).toEqualTypeOf<number>();
+            return h("p", null, snapshot.state);
+          },
+        }),
+      ),
+      container,
+    );
+
+    expect(container.textContent).toContain("editing:0");
+  });
 });

@@ -10,23 +10,43 @@ import type {
 } from "./machine";
 
 export interface DefineMachine {
-  <ValueByState extends Record<string, unknown>, T extends StatesByState<ValueByState>>(
-    definition: MachineDefinition<ValueByState, T>,
-  ): MachineFactory<ValueByState, T>;
-  <ValueByState extends Record<string, unknown>>(): <T extends StatesByState<ValueByState>>(
-    definition: MachineDefinition<ValueByState, T>,
-  ) => MachineFactory<ValueByState, T>;
+  <
+    ValueByState extends Record<string, unknown>,
+    T extends StatesByState<ValueByState, Extra>,
+    Extra extends object = {},
+  >(
+    definition: MachineDefinition<ValueByState, T, Extra>,
+  ): MachineFactory<ValueByState, T, Extra>;
+  <ValueByState extends Record<string, unknown>, Extra extends object = {}>(): <
+    T extends StatesByState<ValueByState, Extra>,
+  >(
+    definition: MachineDefinition<ValueByState, T, Extra>,
+  ) => MachineFactory<ValueByState, T, Extra>;
 }
 
 export interface CreateMachine {
-  <ValueByState extends Record<string, unknown>, T extends StatesByState<ValueByState>>(
-    definition: MachineDefinition<ValueByState, T>,
-    initial?: Snapshot<ValueByState>,
-  ): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
-  <ValueByState extends Record<string, unknown>>(): <T extends StatesByState<ValueByState>>(
-    definition: MachineDefinition<ValueByState, T>,
-    initial?: Snapshot<ValueByState>,
-  ) => Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
+  <
+    ValueByState extends Record<string, unknown>,
+    T extends StatesByState<ValueByState, Extra>,
+    Extra extends object = {},
+  >(
+    definition: MachineFactory<ValueByState, T, Extra>,
+    initial?: Snapshot<ValueByState, Extra>,
+  ): Machine<Snapshot<ValueByState, Extra>, ActionsByState<ValueByState, T, Extra>>;
+  <
+    ValueByState extends Record<string, unknown>,
+    T extends StatesByState<ValueByState, Extra>,
+    Extra extends object = {},
+  >(
+    definition: MachineDefinition<ValueByState, T, Extra>,
+    initial?: Snapshot<ValueByState, Extra>,
+  ): Machine<Snapshot<ValueByState, Extra>, ActionsByState<ValueByState, T, Extra>>;
+  <ValueByState extends Record<string, unknown>, Extra extends object = {}>(): <
+    T extends StatesByState<ValueByState, Extra>,
+  >(
+    definition: MachineDefinition<ValueByState, T, Extra>,
+    initial?: Snapshot<ValueByState, Extra>,
+  ) => Machine<Snapshot<ValueByState, Extra>, ActionsByState<ValueByState, T, Extra>>;
 }
 
 type Listener<SnapshotType> = {
@@ -34,16 +54,27 @@ type Listener<SnapshotType> = {
   snapshot: SnapshotType;
 };
 
+function sameSnapshot(a: object, b: object): boolean {
+  const aRecord = a as Record<string, unknown>;
+  const bRecord = b as Record<string, unknown>;
+  const keys = Object.keys(aRecord);
+  return (
+    keys.length === Object.keys(bRecord).length &&
+    keys.every((key) => Object.is(aRecord[key], bRecord[key]))
+  );
+}
+
 function createMachineInstance<
   ValueByState extends Record<string, unknown>,
-  T extends StatesByState<ValueByState>,
+  T extends StatesByState<ValueByState, Extra>,
+  Extra extends object = {},
 >(
-  definition: MachineDefinition<ValueByState, T>,
+  definition: MachineDefinition<ValueByState, T, Extra>,
   strict: boolean,
-  initial: Snapshot<ValueByState> = definition.initial,
-): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>> {
-  type InstanceSnapshot = Snapshot<ValueByState>;
-  type InstanceActions = ActionsByState<ValueByState, T>;
+  initial: Snapshot<ValueByState, Extra> = definition.initial,
+): Machine<Snapshot<ValueByState, Extra>, ActionsByState<ValueByState, T, Extra>> {
+  type InstanceSnapshot = Snapshot<ValueByState, Extra>;
+  type InstanceActions = ActionsByState<ValueByState, T, Extra>;
   type ActionMap = Partial<Record<string, Record<string, (...args: any[]) => void>>>;
 
   const runAssert = (snapshot: InstanceSnapshot): void => {
@@ -74,10 +105,7 @@ function createMachineInstance<
       flushScheduled = false;
       for (const listener of Array.from(listeners)) {
         const snapshot = current;
-        if (
-          Object.is(listener.snapshot.state, snapshot.state) &&
-          Object.is(listener.snapshot.value, snapshot.value)
-        ) {
+        if (sameSnapshot(listener.snapshot, snapshot)) {
           continue;
         }
         listener.snapshot = snapshot;
@@ -105,7 +133,7 @@ function createMachineInstance<
         const next = transition(prev, ...args);
         runAssert(next);
         current = next;
-        if (!Object.is(prev.state, next.state) || !Object.is(prev.value, next.value)) {
+        if (!sameSnapshot(prev, next)) {
           notify();
         }
       };
@@ -116,11 +144,12 @@ function createMachineInstance<
   const present = (
     snapshot: InstanceSnapshot,
   ): Parameters<User<InstanceSnapshot, InstanceActions>>[0] => {
-    const state = snapshot.state;
-    const actions = actionsOf(state);
-    return (
-      "value" in snapshot ? { state, value: snapshot.value, actions } : { state, actions }
-    ) as Parameters<User<InstanceSnapshot, InstanceActions>>[0];
+    return {
+      ...snapshot,
+      state: snapshot.state,
+      ...("value" in snapshot ? { value: snapshot.value } : {}),
+      actions: actionsOf(snapshot.state),
+    } as Parameters<User<InstanceSnapshot, InstanceActions>>[0];
   };
 
   const attach = (
