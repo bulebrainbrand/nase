@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import { combine } from "../src/combine";
-import { defineMachine, type NoActions, type Snapshot } from "../src/machine";
+import { defineMachine, type NoActions, type Snapshot } from "../src/index";
 import { when, whenAny } from "../src/when";
 
 describe("types", () => {

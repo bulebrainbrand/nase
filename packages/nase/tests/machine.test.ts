@@ -6,7 +6,7 @@ import {
   type SnapshotFor,
   type SnapshotWithActions,
   type User,
-} from "../src/machine";
+} from "../src/index";
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
