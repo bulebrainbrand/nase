@@ -1,4 +1,4 @@
-export type Snapshot<ValueByState extends Record<string, unknown>> = {
+type BaseSnapshot<ValueByState extends Record<string, unknown>> = {
   [S in keyof ValueByState & string]: ValueByState[S] extends void
     ? {
         readonly state: S;
@@ -10,6 +10,11 @@ export type Snapshot<ValueByState extends Record<string, unknown>> = {
       };
 }[keyof ValueByState & string];
 
+export type Snapshot<
+  ValueByState extends Record<string, unknown>,
+  Extra extends object = {},
+> = keyof Extra extends never ? BaseSnapshot<ValueByState> : BaseSnapshot<ValueByState> & Extra;
+
 export type SnapshotLike = {
   readonly state: unknown;
   readonly value?: unknown;
@@ -18,7 +23,8 @@ export type SnapshotLike = {
 export type SnapshotFor<
   ValueByState extends Record<string, unknown>,
   S extends keyof ValueByState & string,
-> = Extract<Snapshot<ValueByState>, { state: S }>;
+  Extra extends object = {},
+> = Extract<Snapshot<ValueByState, Extra>, { state: S }>;
 
 export type TransitionFn<
   Curr extends SnapshotLike,
@@ -34,24 +40,36 @@ export type TransitionsMap<SnapshotType extends SnapshotLike> = Record<
 export type StateTransitions<
   ValueByState extends Record<string, unknown>,
   S extends keyof ValueByState & string,
-> = Record<string, TransitionFn<SnapshotFor<ValueByState, S>, Snapshot<ValueByState>, any[]>>;
+  Extra extends object = {},
+> = Record<
+  string,
+  TransitionFn<SnapshotFor<ValueByState, S, Extra>, Snapshot<ValueByState, Extra>, any[]>
+>;
 
 export type AssertFn<
   ValueByState extends Record<string, unknown>,
   S extends keyof ValueByState & string,
-> = (snapshot: SnapshotFor<ValueByState, S>) => void;
+  Extra extends object = {},
+> = (snapshot: SnapshotFor<ValueByState, S, Extra>) => void;
 
 export interface StateDefinition<
   ValueByState extends Record<string, unknown>,
   S extends keyof ValueByState & string,
-  T extends StateTransitions<ValueByState, S> = StateTransitions<ValueByState, S>,
+  Extra extends object = {},
+  T extends StateTransitions<ValueByState, S, Extra> = StateTransitions<ValueByState, S, Extra>,
 > {
-  assert?: AssertFn<ValueByState, S>;
+  assert?: AssertFn<ValueByState, S, Extra>;
   transitions: T;
 }
 
-export type StatesByState<ValueByState extends Record<string, unknown>> = {
-  [S in keyof ValueByState & string]: StateDefinition<ValueByState, S>;
+export type StatesByState<
+  ValueByState extends Record<string, unknown>,
+  Extra extends object = {},
+> = {
+  [S in keyof ValueByState & string]: {
+    assert?: AssertFn<ValueByState, S, Extra>;
+    transitions: StateTransitions<ValueByState, S, Extra>;
+  };
 };
 
 export type ActionsFrom<T extends Record<string, (...args: any[]) => any>> = {
@@ -62,7 +80,8 @@ export type NoActions = Record<never, never>;
 
 export type ActionsByState<
   ValueByState extends Record<string, unknown>,
-  T extends StatesByState<ValueByState>,
+  T extends StatesByState<ValueByState, Extra>,
+  Extra extends object = {},
 > = {
   [S in keyof ValueByState & string]: keyof T[S]["transitions"] extends never
     ? NoActions
@@ -72,17 +91,7 @@ export type ActionsByState<
 export type ActionsFor<S extends SnapshotLike, A> = S["state"] extends keyof A ? A[S["state"]] : A;
 
 export type SnapshotWithActions<S extends SnapshotLike, A> = S extends SnapshotLike
-  ? S extends { value: infer V }
-    ? {
-        readonly state: S["state"];
-        readonly value: V;
-        readonly actions: ActionsFor<S, A>;
-      }
-    : {
-        readonly state: S["state"];
-        readonly value?: S["value"];
-        readonly actions: ActionsFor<S, A>;
-      }
+  ? S & { readonly actions: ActionsFor<S, A> }
   : never;
 
 export type User<SnapshotType extends SnapshotLike, A> = (
@@ -98,17 +107,19 @@ export interface Machine<SnapshotType extends SnapshotLike, A> {
 
 export interface MachineDefinition<
   ValueByState extends Record<string, unknown>,
-  T extends StatesByState<ValueByState>,
+  T extends StatesByState<ValueByState, Extra>,
+  Extra extends object = {},
 > {
-  initial: Snapshot<ValueByState>;
+  initial: Snapshot<ValueByState, Extra>;
   states: T;
 }
 
 export interface MachineFactory<
   ValueByState extends Record<string, unknown>,
-  T extends StatesByState<ValueByState>,
-> extends MachineDefinition<ValueByState, T> {
+  T extends StatesByState<ValueByState, Extra>,
+  Extra extends object = {},
+> extends MachineDefinition<ValueByState, T, Extra> {
   spawn(
-    initial?: Snapshot<ValueByState>,
-  ): Machine<Snapshot<ValueByState>, ActionsByState<ValueByState, T>>;
+    initial?: Snapshot<ValueByState, Extra>,
+  ): Machine<Snapshot<ValueByState, Extra>, ActionsByState<ValueByState, T, Extra>>;
 }

@@ -670,4 +670,110 @@ describe("machine", () => {
     expect(seen[1].actions).toBe(machine.actions.dark);
     expect("value" in seen[1]).toBe(false);
   });
+  it("carries snapshot extra fields through transitions, attach, and spawn", async () => {
+    type Values = { editing: { text: string }; saved: { text: string } };
+    type Extra = { readonly revision: number; readonly past: readonly string[] };
+    const definition = defineMachine<Values, Extra>()({
+      initial: { state: "editing", value: { text: "" }, revision: 0, past: [] },
+      states: {
+        editing: {
+          transitions: {
+            type: (curr, text: string): Snapshot<Values, Extra> => ({
+              state: "editing",
+              value: { text },
+              revision: curr.revision + 1,
+              past: [...curr.past, curr.value.text],
+            }),
+            touch: (curr): Snapshot<Values, Extra> => ({ ...curr, revision: curr.revision + 1 }),
+            sameFields: (curr): Snapshot<Values, Extra> => ({ ...curr }),
+            dropExtra: (curr): Snapshot<Values, Extra> =>
+              ({ state: curr.state, value: curr.value }) as Snapshot<Values, Extra>,
+            save: (curr): Snapshot<Values, Extra> => ({
+              ...curr,
+              state: "saved",
+              value: curr.value,
+            }),
+          },
+        },
+        saved: {
+          assert: (snapshot) => {
+            if (snapshot.revision < 0) {
+              throw new Error("revision must not be negative");
+            }
+          },
+          transitions: {
+            reopen: (curr): Snapshot<Values, Extra> => ({
+              ...curr,
+              state: "editing",
+              value: curr.value,
+            }),
+          },
+        },
+      },
+    });
+    const machine = definition.spawn();
+    const revisions: number[] = [];
+    machine.attach(() => (snapshot) => {
+      revisions.push(snapshot.revision);
+    });
+
+    machine.actions.editing.touch();
+    await flush();
+    expect(revisions).toEqual([0, 1]);
+
+    machine.actions.editing.sameFields();
+    await flush();
+    expect(revisions).toEqual([0, 1]);
+
+    machine.actions.editing.type("hello");
+    machine.actions.editing.save();
+    await flush();
+    expect(machine.getSnapshot()).toEqual({
+      state: "saved",
+      value: { text: "hello" },
+      revision: 2,
+      past: [""],
+    });
+    expect(revisions).toEqual([0, 1, 2]);
+
+    const restored = definition.spawn({
+      state: "saved",
+      value: { text: "hi" },
+      revision: 10,
+      past: ["a", "b"],
+    });
+    expect(restored.getSnapshot().revision).toBe(10);
+    restored.actions.saved.reopen();
+    expect(restored.getSnapshot()).toEqual({
+      state: "editing",
+      value: { text: "hi" },
+      revision: 10,
+      past: ["a", "b"],
+    });
+
+    const direct = createMachine(definition, {
+      state: "editing",
+      value: { text: "direct" },
+      revision: 3,
+      past: [],
+    });
+    expect(direct.getSnapshot().revision).toBe(3);
+
+    const curried = createMachine<Values, Extra>()(definition, {
+      state: "editing",
+      value: { text: "curried" },
+      revision: 4,
+      past: [],
+    });
+    expect(curried.getSnapshot().revision).toBe(4);
+
+    const dropped = definition.spawn();
+    const droppedRevisions: Array<number | undefined> = [];
+    dropped.attach(() => (snapshot) => {
+      droppedRevisions.push(snapshot.revision);
+    });
+    dropped.actions.editing.dropExtra();
+    await flush();
+    expect(droppedRevisions).toEqual([0, undefined]);
+  });
 });

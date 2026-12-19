@@ -366,8 +366,8 @@ export function createWhenAny<SnapshotType extends SnapshotLike, A>(
 }
 
 type MachineOf<T> =
-  T extends MachineFactory<infer V, infer Tr>
-    ? Machine<Snapshot<V>, ActionsByState<V, Tr>>
+  T extends MachineFactory<infer V, infer Tr, infer Extra>
+    ? Machine<Snapshot<V, Extra>, ActionsByState<V, Tr, Extra>>
     : T extends Machine<infer S, infer A>
       ? Machine<S, A>
       : never;
