@@ -114,6 +114,19 @@ export interface MachineDefinition<
    - `Object.is(prev.state, next.state) && Object.is(prev.value, next.value)` の場合は通知をスキップする（ガードで弾かれた場合など）。
    - リスナーへの通知は `queueMicrotask` でマイクロタスク単位にバッチ化し、1回の同期的な連続更新（複数Machineの連鎖など）でリスナーが中途半端な状態で複数回発火するのを防ぐ。
 
+### 2.3 development / production 二入口
+
+core パッケージ `nase` は、通常入口（production）と開発入口（development）の2つの入口を持つ。利用側の import はどちらでも完全に同じで、モジュール解決の段階でどちらが選ばれるかが変わるだけである。
+
+```ts
+import { defineMachine } from "nase";
+```
+
+- `package.json` の `exports` で、`development` 条件が有効なときは開発入口（`index.dev`）、それ以外は通常入口（`index`）に解決される。Vite は dev サーバーで `development`、build で `production` 条件を有効にするため、利用側の設定なしに切り替わる。Node 単体では `node --conditions=development` で開発入口になる。条件が不明な環境では通常入口に落ちる。
+- 型は両入口で共通の宣言を指すため、型の見え方は変わらない。
+- 現時点では両入口の挙動は同一である。将来、開発入口でのみ strict な検査（違う state での action 呼び出しの throw、state の不変条件 guard の検査）を有効化する予定で、その配線は後続の変更で行う。
+- 本番でも開発入口と同じ厳しさで動かしたい場合は、`nase/dev` と明示的に import する逃げ道を用意する。ただし `nase` と `nase/dev` が両方バンドルに入ると core が2コピーになるため、全体を厳しくしたい場合はバンドラ側で `nase` への import を `nase/dev` へ差し替える（alias 等）のが望ましい。
+
 ---
 
 ## 3. 複数Machine間の協調パターン
