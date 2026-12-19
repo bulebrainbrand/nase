@@ -112,13 +112,13 @@ describe("strict wrong-state actions", () => {
   });
 });
 
-describe("strict state guards", () => {
+describe("strict state asserts", () => {
   type DocValues = {
     editing: { text: string };
     saved: { text: string };
   };
 
-  const guardSpy = vi.fn((snapshot: { state: "saved"; value: { text: string } }) => {
+  const assertSpy = vi.fn((snapshot: { state: "saved"; value: { text: string } }) => {
     if (snapshot.value.text.length === 0) {
       throw new Error("saved text must not be empty");
     }
@@ -128,7 +128,7 @@ describe("strict state guards", () => {
     initial: { state: "editing", value: { text: "" } },
     states: {
       editing: {
-        guard: (snapshot) => {
+        assert: (snapshot) => {
           expectTypeOf(snapshot.state).toEqualTypeOf<"editing">();
           expectTypeOf(snapshot.value).toEqualTypeOf<{ text: string }>();
           if (snapshot.value.text.length > 3) {
@@ -141,13 +141,13 @@ describe("strict state guards", () => {
         },
       },
       saved: {
-        guard: guardSpy,
+        assert: assertSpy,
         transitions: {},
       },
     },
   } satisfies nase.MachineDefinition<DocValues, nase.StatesByState<DocValues>>;
 
-  it("throws on guard violation and keeps the current state without notifying", async () => {
+  it("throws on assert violation and keeps the current state without notifying", async () => {
     const machine = naseDev.defineMachine<DocValues>()(docDefinition).spawn();
     const seen: string[] = [];
     machine.attach(() => (snapshot) => {
@@ -169,7 +169,7 @@ describe("strict state guards", () => {
     expect(machine.getSnapshot()).toEqual({ state: "saved", value: { text: "hi" } });
   });
 
-  it("throws when the initial snapshot violates a guard", () => {
+  it("throws when the initial snapshot violates an assert", () => {
     const invalidInitial = {
       ...docDefinition,
       initial: { state: "saved", value: { text: "" } },
@@ -188,8 +188,8 @@ describe("strict state guards", () => {
     ).toThrowError("saved text must not be empty");
   });
 
-  it("does not call guards from the production entry", () => {
-    guardSpy.mockClear();
+  it("does not call asserts from the production entry", () => {
+    assertSpy.mockClear();
     const machine = nase.createMachine<DocValues>()(docDefinition, {
       state: "saved",
       value: { text: "" },
@@ -200,6 +200,6 @@ describe("strict state guards", () => {
     editing.actions.editing.type("abcd");
     editing.actions.editing.save();
     expect(editing.getSnapshot()).toEqual({ state: "saved", value: { text: "abcd" } });
-    expect(guardSpy).not.toHaveBeenCalled();
+    expect(assertSpy).not.toHaveBeenCalled();
   });
 });

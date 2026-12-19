@@ -46,15 +46,15 @@ function createMachineInstance<
   type InstanceActions = ActionsByState<ValueByState, T>;
   type ActionMap = Partial<Record<string, Record<string, (...args: any[]) => void>>>;
 
-  const assertGuard = (snapshot: InstanceSnapshot): void => {
+  const runAssert = (snapshot: InstanceSnapshot): void => {
     if (!strict) {
       return;
     }
-    const guard = definition.states[snapshot.state].guard;
-    guard?.(snapshot);
+    const assert = definition.states[snapshot.state].assert;
+    assert?.(snapshot);
   };
 
-  assertGuard(initial);
+  runAssert(initial);
   let current = initial;
   const listeners = new Set<Listener<InstanceSnapshot>>();
   const actionMap = Object.create(null) as ActionMap;
@@ -103,7 +103,7 @@ function createMachineInstance<
         }
         const prev = current;
         const next = transition(prev, ...args);
-        assertGuard(next);
+        runAssert(next);
         current = next;
         actionsOf(next.state);
         if (!Object.is(prev.state, next.state) || !Object.is(prev.value, next.value)) {

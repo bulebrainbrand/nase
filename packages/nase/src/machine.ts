@@ -36,7 +36,7 @@ export type StateTransitions<
   S extends keyof ValueByState & string,
 > = Record<string, TransitionFn<SnapshotFor<ValueByState, S>, Snapshot<ValueByState>, any[]>>;
 
-export type GuardFn<
+export type AssertFn<
   ValueByState extends Record<string, unknown>,
   S extends keyof ValueByState & string,
 > = (snapshot: SnapshotFor<ValueByState, S>) => void;
@@ -46,7 +46,7 @@ export interface StateDefinition<
   S extends keyof ValueByState & string,
   T extends StateTransitions<ValueByState, S> = StateTransitions<ValueByState, S>,
 > {
-  guard?: GuardFn<ValueByState, S>;
+  assert?: AssertFn<ValueByState, S>;
   transitions: T;
 }
 
