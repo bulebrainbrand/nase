@@ -16,12 +16,16 @@ type Values = { idle: number; active: number };
 
 const definition = defineMachine<Values>()({
   initial: { state: "idle", value: 0 },
-  transitions: {
+  states: {
     idle: {
-      activate: (curr): Snapshot<Values> => ({ state: "active", value: curr.value }),
+      transitions: {
+        activate: (curr): Snapshot<Values> => ({ state: "active", value: curr.value }),
+      },
     },
     active: {
-      setValue: (_curr, value: number): Snapshot<Values> => ({ state: "active", value }),
+      transitions: {
+        setValue: (_curr, value: number): Snapshot<Values> => ({ state: "active", value }),
+      },
     },
   },
 });

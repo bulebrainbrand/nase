@@ -1,4 +1,4 @@
-import { createMachine, type Machine, type Snapshot, type TransitionsByState } from "nase";
+import { createMachine, type Machine, type Snapshot, type StatesByState } from "nase";
 import {
   compileRoutes,
   resolveRoute,
@@ -49,14 +49,17 @@ function transitionsFor(compiled: readonly CompiledRoute[]) {
 
 export function createRouterMachine<const R extends RouterRoutes>(routes: R): RouterMachine<R> {
   const compiled = compileRoutes(routes);
-  const transitions = Object.create(null) as Record<string, ReturnType<typeof transitionsFor>>;
+  const states = Object.create(null) as Record<
+    string,
+    { transitions: ReturnType<typeof transitionsFor> }
+  >;
   for (const state of Object.keys(routes)) {
-    transitions[state] = transitionsFor(compiled);
+    states[state] = { transitions: transitionsFor(compiled) };
   }
-  transitions.notFound = transitionsFor(compiled);
-  const machine = createMachine<RouterValues<R>, TransitionsByState<RouterValues<R>>>({
+  states.notFound = { transitions: transitionsFor(compiled) };
+  const machine = createMachine<RouterValues<R>, StatesByState<RouterValues<R>>>({
     initial: resolveNext(compiled, "/", false) as unknown as Snapshot<RouterValues<R>>,
-    transitions: transitions as unknown as TransitionsByState<RouterValues<R>>,
+    states: states as unknown as StatesByState<RouterValues<R>>,
   });
   return machine as unknown as RouterMachine<R>;
 }

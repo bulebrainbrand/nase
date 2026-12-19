@@ -7,17 +7,19 @@ type CounterValues = {
 
 const counterDefinition = defineMachine<CounterValues>()({
   initial: { state: "counting", value: { count: 0 } },
-  transitions: {
+  states: {
     counting: {
-      increment: (curr) => ({
-        state: "counting",
-        value: { count: curr.value.count + 1 },
-      }),
-      decrement: (curr) => ({
-        state: "counting",
-        value: { count: curr.value.count - 1 },
-      }),
-      reset: () => ({ state: "counting", value: { count: 0 } }),
+      transitions: {
+        increment: (curr) => ({
+          state: "counting",
+          value: { count: curr.value.count + 1 },
+        }),
+        decrement: (curr) => ({
+          state: "counting",
+          value: { count: curr.value.count - 1 },
+        }),
+        reset: () => ({ state: "counting", value: { count: 0 } }),
+      },
     },
   },
 });
@@ -33,28 +35,36 @@ type WizardValues = {
 
 const wizardDefinition = defineMachine<WizardValues>()({
   initial: { state: "name", value: { name: "" } },
-  transitions: {
+  states: {
     name: {
-      setName: (_curr, name: string) => ({ state: "name", value: { name } }),
-      next: (curr) =>
-        curr.value.name.trim().length > 0
-          ? { state: "plan", value: { name: curr.value.name.trim(), plan: "starter" } }
-          : curr,
+      transitions: {
+        setName: (_curr, name: string) => ({ state: "name", value: { name } }),
+        next: (curr) =>
+          curr.value.name.trim().length > 0
+            ? { state: "plan", value: { name: curr.value.name.trim(), plan: "starter" } }
+            : curr,
+      },
     },
     plan: {
-      choosePlan: (curr, plan: Plan) => ({
-        state: "plan",
-        value: { name: curr.value.name, plan },
-      }),
-      back: (curr) => ({ state: "name", value: { name: curr.value.name } }),
-      next: (curr) => ({ state: "confirm", value: curr.value }),
+      transitions: {
+        choosePlan: (curr, plan: Plan) => ({
+          state: "plan",
+          value: { name: curr.value.name, plan },
+        }),
+        back: (curr) => ({ state: "name", value: { name: curr.value.name } }),
+        next: (curr) => ({ state: "confirm", value: curr.value }),
+      },
     },
     confirm: {
-      back: (curr) => ({ state: "plan", value: curr.value }),
-      submit: (curr) => ({ state: "done", value: curr.value }),
+      transitions: {
+        back: (curr) => ({ state: "plan", value: curr.value }),
+        submit: (curr) => ({ state: "done", value: curr.value }),
+      },
     },
     done: {
-      restart: () => ({ state: "name", value: { name: "" } }),
+      transitions: {
+        restart: () => ({ state: "name", value: { name: "" } }),
+      },
     },
   },
 });

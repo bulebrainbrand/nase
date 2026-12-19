@@ -16,36 +16,44 @@ type SecondValues = { x: string; y: string };
 
 const firstDefinition = defineMachine<FirstValues>()({
   initial: { state: "a", value: 1 },
-  transitions: {
+  states: {
     a: {
-      next: (curr): Snapshot<FirstValues> => ({
-        state: "b",
-        value: curr.value + 1,
-      }),
+      transitions: {
+        next: (curr): Snapshot<FirstValues> => ({
+          state: "b",
+          value: curr.value + 1,
+        }),
+      },
     },
     b: {
-      next: (curr): Snapshot<FirstValues> => ({
-        state: "a",
-        value: curr.value + 1,
-      }),
+      transitions: {
+        next: (curr): Snapshot<FirstValues> => ({
+          state: "a",
+          value: curr.value + 1,
+        }),
+      },
     },
   },
 });
 
 const secondDefinition = defineMachine<SecondValues>()({
   initial: { state: "x", value: "one" },
-  transitions: {
+  states: {
     x: {
-      next: (curr): Snapshot<SecondValues> => ({
-        state: "y",
-        value: `${curr.value}!`,
-      }),
+      transitions: {
+        next: (curr): Snapshot<SecondValues> => ({
+          state: "y",
+          value: `${curr.value}!`,
+        }),
+      },
     },
     y: {
-      next: (curr): Snapshot<SecondValues> => ({
-        state: "x",
-        value: `${curr.value}!`,
-      }),
+      transitions: {
+        next: (curr): Snapshot<SecondValues> => ({
+          state: "x",
+          value: `${curr.value}!`,
+        }),
+      },
     },
   },
 });

@@ -8,19 +8,23 @@ describe("types", () => {
     type Values = { idle: number; ready: number };
     const definition = defineMachine<Values>()({
       initial: { state: "idle", value: 0 },
-      transitions: {
+      states: {
         idle: {
-          add: (curr, amount: number): Snapshot<Values> => ({
-            state: curr.state,
-            value: curr.value + amount,
-          }),
-          ready: (curr): Snapshot<Values> => ({ state: "ready", value: curr.value }),
+          transitions: {
+            add: (curr, amount: number): Snapshot<Values> => ({
+              state: curr.state,
+              value: curr.value + amount,
+            }),
+            ready: (curr): Snapshot<Values> => ({ state: "ready", value: curr.value }),
+          },
         },
         ready: {
-          add: (curr, amount: number): Snapshot<Values> => ({
-            state: curr.state,
-            value: curr.value + amount,
-          }),
+          transitions: {
+            add: (curr, amount: number): Snapshot<Values> => ({
+              state: curr.state,
+              value: curr.value + amount,
+            }),
+          },
         },
       },
     });
@@ -46,23 +50,29 @@ describe("types", () => {
     };
     const definition = defineMachine<Values>()({
       initial: { state: "idle", value: null },
-      transitions: {
+      states: {
         idle: {
-          fetch: (curr, url: string): Snapshot<Values> => {
-            expectTypeOf(curr.state).toEqualTypeOf<"idle">();
-            expectTypeOf(curr.value).toEqualTypeOf<null>();
-            return { state: "pending", value: { url } };
+          transitions: {
+            fetch: (curr, url: string): Snapshot<Values> => {
+              expectTypeOf(curr.state).toEqualTypeOf<"idle">();
+              expectTypeOf(curr.value).toEqualTypeOf<null>();
+              return { state: "pending", value: { url } };
+            },
           },
         },
         pending: {
-          succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
-          fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
-          retry: (curr): Snapshot<Values> => {
-            expectTypeOf(curr.state).toEqualTypeOf<"pending">();
-            expectTypeOf(curr.value).toEqualTypeOf<{ url: string }>();
-            return { state: "pending", value: { url: curr.value.url } };
+          transitions: {
+            succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
+            fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
+            retry: (curr): Snapshot<Values> => {
+              expectTypeOf(curr.state).toEqualTypeOf<"pending">();
+              expectTypeOf(curr.value).toEqualTypeOf<{ url: string }>();
+              return { state: "pending", value: { url: curr.value.url } };
+            },
           },
         },
+        success: { transitions: {} },
+        failed: { transitions: {} },
       },
     });
     const machine = definition.spawn();
@@ -106,17 +116,23 @@ describe("types", () => {
     };
     const definition = defineMachine<Values>()({
       initial: { state: "idle", value: null },
-      transitions: {
+      states: {
         idle: {
-          fetch: (_curr, url: string): Snapshot<Values> => ({
-            state: "pending",
-            value: { url },
-          }),
+          transitions: {
+            fetch: (_curr, url: string): Snapshot<Values> => ({
+              state: "pending",
+              value: { url },
+            }),
+          },
         },
         pending: {
-          succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
-          fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
+          transitions: {
+            succeed: (_curr, data: Data): Snapshot<Values> => ({ state: "success", value: data }),
+            fail: (_curr, error: Error): Snapshot<Values> => ({ state: "failed", value: error }),
+          },
         },
+        success: { transitions: {} },
+        failed: { transitions: {} },
       },
     });
     const machine = definition.spawn();
@@ -136,9 +152,12 @@ describe("types", () => {
     type VoidValues = { idle: void; active: number };
     const voidMachine = defineMachine<VoidValues>()({
       initial: { state: "idle" },
-      transitions: {
+      states: {
+        idle: { transitions: {} },
         active: {
-          stop: (): Snapshot<VoidValues> => ({ state: "idle" }),
+          transitions: {
+            stop: (): Snapshot<VoidValues> => ({ state: "idle" }),
+          },
         },
       },
     }).spawn();
@@ -170,18 +189,24 @@ describe("types", () => {
     type SecondValues = { waiting: null; loaded: string };
     const first = defineMachine<FirstValues>()({
       initial: { state: "empty", value: null },
-      transitions: {
+      states: {
         empty: {
-          fill: (): Snapshot<FirstValues> => ({ state: "full", value: 1 }),
+          transitions: {
+            fill: (): Snapshot<FirstValues> => ({ state: "full", value: 1 }),
+          },
         },
+        full: { transitions: {} },
       },
     }).spawn();
     const second = defineMachine<SecondValues>()({
       initial: { state: "waiting", value: null },
-      transitions: {
+      states: {
         waiting: {
-          load: (): Snapshot<SecondValues> => ({ state: "loaded", value: "one" }),
+          transitions: {
+            load: (): Snapshot<SecondValues> => ({ state: "loaded", value: "one" }),
+          },
         },
+        loaded: { transitions: {} },
       },
     }).spawn();
     const combined = combine(first, second);

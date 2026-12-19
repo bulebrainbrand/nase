@@ -36,8 +36,22 @@ export type StateTransitions<
   S extends keyof ValueByState & string,
 > = Record<string, TransitionFn<SnapshotFor<ValueByState, S>, Snapshot<ValueByState>, any[]>>;
 
-export type TransitionsByState<ValueByState extends Record<string, unknown>> = {
-  [S in keyof ValueByState & string]?: StateTransitions<ValueByState, S>;
+export type GuardFn<
+  ValueByState extends Record<string, unknown>,
+  S extends keyof ValueByState & string,
+> = (snapshot: SnapshotFor<ValueByState, S>) => void;
+
+export interface StateDefinition<
+  ValueByState extends Record<string, unknown>,
+  S extends keyof ValueByState & string,
+  T extends StateTransitions<ValueByState, S> = StateTransitions<ValueByState, S>,
+> {
+  guard?: GuardFn<ValueByState, S>;
+  transitions: T;
+}
+
+export type StatesByState<ValueByState extends Record<string, unknown>> = {
+  [S in keyof ValueByState & string]: StateDefinition<ValueByState, S>;
 };
 
 export type ActionsFrom<T extends Record<string, (...args: any[]) => any>> = {
@@ -48,11 +62,11 @@ export type NoActions = Record<never, never>;
 
 export type ActionsByState<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsByState<ValueByState>,
+  T extends StatesByState<ValueByState>,
 > = {
-  [S in keyof ValueByState & string]: S extends keyof T
-    ? ActionsFrom<NonNullable<T[S]>>
-    : NoActions;
+  [S in keyof ValueByState & string]: keyof T[S]["transitions"] extends never
+    ? NoActions
+    : ActionsFrom<T[S]["transitions"]>;
 };
 
 export type ActionsFor<S extends SnapshotLike, A> = S["state"] extends keyof A ? A[S["state"]] : A;
@@ -84,15 +98,15 @@ export interface Machine<SnapshotType extends SnapshotLike, A> {
 
 export interface MachineDefinition<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsByState<ValueByState>,
+  T extends StatesByState<ValueByState>,
 > {
   initial: Snapshot<ValueByState>;
-  transitions: T;
+  states: T;
 }
 
 export interface MachineFactory<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsByState<ValueByState>,
+  T extends StatesByState<ValueByState>,
 > extends MachineDefinition<ValueByState, T> {
   spawn(
     initial?: Snapshot<ValueByState>,

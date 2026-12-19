@@ -17,22 +17,26 @@ type Values = { idle: number; active: number };
 
 const definition = defineMachine<Values>()({
   initial: { state: "idle", value: 0 },
-  transitions: {
+  states: {
     idle: {
-      activate: (curr): Snapshot<Values> => ({
-        state: "active",
-        value: curr.value,
-      }),
-      setValue: (curr, value: number): Snapshot<Values> => ({
-        state: curr.state,
-        value,
-      }),
+      transitions: {
+        activate: (curr): Snapshot<Values> => ({
+          state: "active",
+          value: curr.value,
+        }),
+        setValue: (curr, value: number): Snapshot<Values> => ({
+          state: curr.state,
+          value,
+        }),
+      },
     },
     active: {
-      setValue: (curr, value: number): Snapshot<Values> => ({
-        state: curr.state,
-        value,
-      }),
+      transitions: {
+        setValue: (curr, value: number): Snapshot<Values> => ({
+          state: curr.state,
+          value,
+        }),
+      },
     },
   },
 });
@@ -49,31 +53,39 @@ type AnyValues = {
 
 const anyDefinition = defineMachine<AnyValues>()({
   initial: { state: "idle" },
-  transitions: {
+  states: {
     idle: {
-      start: (_curr, url: string): Snapshot<AnyValues> => ({
-        state: "pending",
-        value: { url },
-      }),
+      transitions: {
+        start: (_curr, url: string): Snapshot<AnyValues> => ({
+          state: "pending",
+          value: { url },
+        }),
+      },
     },
     pending: {
-      fail: (_curr, error: Error): Snapshot<AnyValues> => ({
-        state: "failed",
-        value: error,
-      }),
-      succeed: (): Snapshot<AnyValues> => ({
-        state: "done",
-      }),
+      transitions: {
+        fail: (_curr, error: Error): Snapshot<AnyValues> => ({
+          state: "failed",
+          value: error,
+        }),
+        succeed: (): Snapshot<AnyValues> => ({
+          state: "done",
+        }),
+      },
     },
     failed: {
-      reset: (): Snapshot<AnyValues> => ({
-        state: "idle",
-      }),
+      transitions: {
+        reset: (): Snapshot<AnyValues> => ({
+          state: "idle",
+        }),
+      },
     },
     done: {
-      reset: (): Snapshot<AnyValues> => ({
-        state: "idle",
-      }),
+      transitions: {
+        reset: (): Snapshot<AnyValues> => ({
+          state: "idle",
+        }),
+      },
     },
   },
 });

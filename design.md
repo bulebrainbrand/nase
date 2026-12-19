@@ -37,8 +37,24 @@ export type StateTransitions<
   (curr: SnapshotFor<ValueByState, S>, ...args: any[]) => Snapshot<ValueByState>
 >;
 
-export type TransitionsByState<ValueByState extends Record<string, unknown>> = {
-  [S in keyof ValueByState & string]?: StateTransitions<ValueByState, S>;
+// state S の不変条件assert。型では表現できない制約を書き、違反したらthrowする
+export type GuardFn<
+  ValueByState extends Record<string, unknown>,
+  S extends keyof ValueByState & string
+> = (snapshot: SnapshotFor<ValueByState, S>) => void;
+
+export interface StateDefinition<
+  ValueByState extends Record<string, unknown>,
+  S extends keyof ValueByState & string,
+  T extends StateTransitions<ValueByState, S> = StateTransitions<ValueByState, S>
+> {
+  guard?: GuardFn<ValueByState, S>;
+  transitions: T;
+}
+
+// 全state必須。statesのキーがstate台帳になり、definitionから全stateを列挙できる
+export type StatesByState<ValueByState extends Record<string, unknown>> = {
+  [S in keyof ValueByState & string]: StateDefinition<ValueByState, S>;
 };
 
 export type ActionsFrom<T extends Record<string, (...args: any[]) => any>> = {
@@ -51,11 +67,11 @@ export type NoActions = Record<never, never>;
 
 export type ActionsByState<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsByState<ValueByState>
+  T extends StatesByState<ValueByState>
 > = {
-  [S in keyof ValueByState & string]: S extends keyof T
-    ? ActionsFrom<NonNullable<T[S]>>
-    : NoActions;
+  [S in keyof ValueByState & string]: keyof T[S]["transitions"] extends never
+    ? NoActions
+    : ActionsFrom<T[S]["transitions"]>;
 };
 
 export type ActionsFor<S extends SnapshotLike, A> =
@@ -91,13 +107,36 @@ export interface Machine<SnapshotType extends SnapshotLike, A> {
 
 `.spawn(initial?)` に初期snapshotを渡すと、定義の `initial` を上書きして任意のstate・valueから開始できる（snapshotの復元や、生成直後に特定のstateへinputを注入する用途）。省略時は定義の `initial` から開始する。`createMachine(definition, initial?)` とカリー化形式 `createMachine<V>()(definition, initial?)` も同じく第二引数で初期snapshotを受け取る。
 
+definitionは `{ initial, states }` 形式で、`states` には全stateを必ず書く（終端stateは `transitions: {}` と明示する）。各stateには任意で `guard` を書ける。guardはそのstateの不変条件を表すassertで、型では表現できない制約（例: `saved` の本文は空でない）を書き、違反したらthrowする。throwは「バグがある」という意味であり、遷移を許可するかどうかを決める条件分岐ではない。検査は開発入口のstrictモードでのみ行い（2.3節参照）、遷移先stateのguardをcommit前に実行する。違反した遷移は成立せず現在のstateが維持され、例外はaction呼び出し側へ伝播する。同state内のvalue変更でも検査する。`spawn()` / `spawn(initial)` の初期snapshotも同様に検査し、違反していればspawn自体がthrowする。
+
+```ts
+const doc = defineMachine<DocValues>()({
+  initial: { state: "editing", value: { text: "" } },
+  states: {
+    editing: {
+      transitions: {
+        save: (curr) => ({ state: "saved", value: curr.value }),
+      },
+    },
+    saved: {
+      guard: (snapshot) => {
+        if (snapshot.value.text.length === 0) {
+          throw new Error("saved text must not be empty");
+        }
+      },
+      transitions: {},
+    },
+  },
+});
+```
+
 ```ts
 export interface MachineDefinition<
   ValueByState extends Record<string, unknown>,
-  T extends TransitionsByState<ValueByState>
+  T extends StatesByState<ValueByState>
 > {
   initial: Snapshot<ValueByState>;
-  transitions: T;
+  states: T;
 }
 ```
 
@@ -110,7 +149,7 @@ export interface MachineDefinition<
    - `listeners` に `onUpdate` を登録する。
    - `controller.signal` の `abort` イベント、または返却された解除関数 `detach()` が呼ばれたら `listeners` から削除し、`controller.abort()` を実行する。
 3. **`actions` の実行とバッチ通知（Glitch防止）**:
-   - `actions[state].foo(...args)` が呼ばれると、`const next = transitions[state].foo(current, ...args)` を同期実行し、`current` を更新する。transitionは定義されたstateからのみ実行され、現在のstateが異なる場合はno-opになる（開発入口の strict モードでは throw する。2.3節参照）。
+   - `actions[state].foo(...args)` が呼ばれると、`const next = states[state].transitions.foo(current, ...args)` を同期実行し、strictモードでは遷移先stateのguardを検査してから `current` を更新する。transitionは定義されたstateからのみ実行され、現在のstateが異なる場合はno-opになる（開発入口の strict モードでは throw する。2.3節参照）。
    - `Object.is(prev.state, next.state) && Object.is(prev.value, next.value)` の場合は通知をスキップする（ガードで弾かれた場合など）。
    - リスナーへの通知は `queueMicrotask` でマイクロタスク単位にバッチ化し、1回の同期的な連続更新（複数Machineの連鎖など）でリスナーが中途半端な状態で複数回発火するのを防ぐ。
 
@@ -124,7 +163,7 @@ import { defineMachine } from "nase";
 
 - `package.json` の `exports` で、`development` 条件が有効なときは開発入口（`index.dev`）、それ以外は通常入口（`index`）に解決される。Vite は dev サーバーで `development`、build で `production` 条件を有効にするため、利用側の設定なしに切り替わる。Node 単体では `node --conditions=development` で開発入口になる。条件が不明な環境では通常入口に落ちる。
 - 型は両入口で共通の宣言を指すため、型の見え方は変わらない。
-- 開発入口は strict モードで動く。現在の state と異なる state の action を呼ぶと、action 名・現在の state・期待する state を含むエラーで throw する（例: `action "save" called in state "saved", expected "editing"`）。通常入口（production）では従来通り黙って無視する。wrong-state 呼び出しは競合（連打、非同期完了の遅延など）でも起こり得るため、本番で落とさず開発時にだけバグとして表面化させる。state の不変条件 guard の検査も将来この strict モードに載せる予定である。
+- 開発入口は strict モードで動く。現在の state と異なる state の action を呼ぶと、action 名・現在の state・期待する state を含むエラーで throw する（例: `action "save" called in state "saved", expected "editing"`）。通常入口（production）では従来通り黙って無視する。wrong-state 呼び出しは競合（連打、非同期完了の遅延など）でも起こり得るため、本番で落とさず開発時にだけバグとして表面化させる。state の不変条件 guard（2.2節参照）の検査もこの strict モードでのみ行い、通常入口では guard を呼ばない。guard違反は遷移を書いた側のバグであり、wrong-state呼び出しと同じく本番で落とさず開発時にだけ表面化させる。
 - 本番でも開発入口と同じ厳しさで動かしたい場合は、`nase/dev` と明示的に import する逃げ道を用意する。ただし `nase` と `nase/dev` が両方バンドルに入ると core が2コピーになるため、全体を厳しくしたい場合はバンドラ側で `nase` への import を `nase/dev` へ差し替える（alias 等）のが望ましい。
 
 ---

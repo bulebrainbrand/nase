@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 import * as nase from "../src/index";
 import * as naseDev from "../src/index.dev";
 
@@ -21,12 +21,14 @@ describe("public exports", () => {
     type Values = { idle: { count: number } };
     const definition = naseDev.defineMachine<Values>()({
       initial: { state: "idle", value: { count: 0 } },
-      transitions: {
+      states: {
         idle: {
-          increment: (curr, amount: number) => ({
-            state: "idle",
-            value: { count: curr.value.count + amount },
-          }),
+          transitions: {
+            increment: (curr, amount: number) => ({
+              state: "idle",
+              value: { count: curr.value.count + amount },
+            }),
+          },
         },
       },
     });
@@ -36,7 +38,11 @@ describe("public exports", () => {
 
     const created = naseDev.createMachine<Values>()({
       initial: { state: "idle", value: { count: 1 } },
-      transitions: { idle: {} },
+      states: {
+        idle: {
+          transitions: {},
+        },
+      },
     });
     expect(created.getSnapshot()).toEqual({ state: "idle", value: { count: 1 } });
   });
@@ -48,16 +54,20 @@ describe("strict wrong-state actions", () => {
     saved: { text: string };
   };
 
-  const docDefinition: nase.MachineDefinition<DocValues, nase.TransitionsByState<DocValues>> = {
+  const docDefinition: nase.MachineDefinition<DocValues, nase.StatesByState<DocValues>> = {
     initial: { state: "editing", value: { text: "" } },
-    transitions: {
+    states: {
       editing: {
-        save: (curr) => ({
-          state: "saved",
-          value: curr.value,
-        }),
+        transitions: {
+          save: (curr) => ({
+            state: "saved",
+            value: curr.value,
+          }),
+        },
       },
-      saved: {},
+      saved: {
+        transitions: {},
+      },
     },
   };
 
@@ -99,5 +109,97 @@ describe("strict wrong-state actions", () => {
     machine.actions.editing.save();
     expect(() => machine.actions.editing.save()).not.toThrow();
     expect(machine.getSnapshot()).toEqual({ state: "saved", value: { text: "" } });
+  });
+});
+
+describe("strict state guards", () => {
+  type DocValues = {
+    editing: { text: string };
+    saved: { text: string };
+  };
+
+  const guardSpy = vi.fn((snapshot: { state: "saved"; value: { text: string } }) => {
+    if (snapshot.value.text.length === 0) {
+      throw new Error("saved text must not be empty");
+    }
+  });
+
+  const docDefinition = {
+    initial: { state: "editing", value: { text: "" } },
+    states: {
+      editing: {
+        guard: (snapshot) => {
+          expectTypeOf(snapshot.state).toEqualTypeOf<"editing">();
+          expectTypeOf(snapshot.value).toEqualTypeOf<{ text: string }>();
+          if (snapshot.value.text.length > 3) {
+            throw new Error("editing text is too long");
+          }
+        },
+        transitions: {
+          type: (_curr, text: string) => ({ state: "editing", value: { text } }),
+          save: (curr) => ({ state: "saved", value: curr.value }),
+        },
+      },
+      saved: {
+        guard: guardSpy,
+        transitions: {},
+      },
+    },
+  } satisfies nase.MachineDefinition<DocValues, nase.StatesByState<DocValues>>;
+
+  it("throws on guard violation and keeps the current state without notifying", async () => {
+    const machine = naseDev.defineMachine<DocValues>()(docDefinition).spawn();
+    const seen: string[] = [];
+    machine.attach(() => (snapshot) => {
+      seen.push(snapshot.state);
+    });
+    const notified = seen.length;
+
+    expect(() => machine.actions.editing.save()).toThrowError("saved text must not be empty");
+    expect(machine.getSnapshot()).toEqual({ state: "editing", value: { text: "" } });
+
+    expect(() => machine.actions.editing.type("abcd")).toThrowError("editing text is too long");
+    expect(machine.getSnapshot()).toEqual({ state: "editing", value: { text: "" } });
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen).toHaveLength(notified);
+
+    machine.actions.editing.type("hi");
+    machine.actions.editing.save();
+    expect(machine.getSnapshot()).toEqual({ state: "saved", value: { text: "hi" } });
+  });
+
+  it("throws when the initial snapshot violates a guard", () => {
+    const invalidInitial = {
+      ...docDefinition,
+      initial: { state: "saved", value: { text: "" } },
+    } satisfies nase.MachineDefinition<DocValues, nase.StatesByState<DocValues>>;
+    expect(() => naseDev.defineMachine<DocValues>()(invalidInitial).spawn()).toThrowError(
+      "saved text must not be empty",
+    );
+
+    const definition = naseDev.defineMachine<DocValues>()(docDefinition);
+    expect(Object.keys(definition.states)).toEqual(["editing", "saved"]);
+    expect(() => definition.spawn({ state: "saved", value: { text: "" } })).toThrowError(
+      "saved text must not be empty",
+    );
+    expect(() =>
+      naseDev.createMachine<DocValues>()(docDefinition, { state: "saved", value: { text: "" } }),
+    ).toThrowError("saved text must not be empty");
+  });
+
+  it("does not call guards from the production entry", () => {
+    guardSpy.mockClear();
+    const machine = nase.createMachine<DocValues>()(docDefinition, {
+      state: "saved",
+      value: { text: "" },
+    });
+    expect(machine.getSnapshot()).toEqual({ state: "saved", value: { text: "" } });
+
+    const editing = nase.createMachine<DocValues>()(docDefinition);
+    editing.actions.editing.type("abcd");
+    editing.actions.editing.save();
+    expect(editing.getSnapshot()).toEqual({ state: "saved", value: { text: "abcd" } });
+    expect(guardSpy).not.toHaveBeenCalled();
   });
 });
