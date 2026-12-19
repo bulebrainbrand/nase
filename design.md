@@ -110,7 +110,7 @@ export interface MachineDefinition<
    - `listeners` に `onUpdate` を登録する。
    - `controller.signal` の `abort` イベント、または返却された解除関数 `detach()` が呼ばれたら `listeners` から削除し、`controller.abort()` を実行する。
 3. **`actions` の実行とバッチ通知（Glitch防止）**:
-   - `actions[state].foo(...args)` が呼ばれると、`const next = transitions[state].foo(current, ...args)` を同期実行し、`current` を更新する。transitionは定義されたstateからのみ実行され、現在のstateが異なる場合はno-opになる。
+   - `actions[state].foo(...args)` が呼ばれると、`const next = transitions[state].foo(current, ...args)` を同期実行し、`current` を更新する。transitionは定義されたstateからのみ実行され、現在のstateが異なる場合はno-opになる（開発入口の strict モードでは throw する。2.3節参照）。
    - `Object.is(prev.state, next.state) && Object.is(prev.value, next.value)` の場合は通知をスキップする（ガードで弾かれた場合など）。
    - リスナーへの通知は `queueMicrotask` でマイクロタスク単位にバッチ化し、1回の同期的な連続更新（複数Machineの連鎖など）でリスナーが中途半端な状態で複数回発火するのを防ぐ。
 
@@ -124,7 +124,7 @@ import { defineMachine } from "nase";
 
 - `package.json` の `exports` で、`development` 条件が有効なときは開発入口（`index.dev`）、それ以外は通常入口（`index`）に解決される。Vite は dev サーバーで `development`、build で `production` 条件を有効にするため、利用側の設定なしに切り替わる。Node 単体では `node --conditions=development` で開発入口になる。条件が不明な環境では通常入口に落ちる。
 - 型は両入口で共通の宣言を指すため、型の見え方は変わらない。
-- 現時点では両入口の挙動は同一である。将来、開発入口でのみ strict な検査（違う state での action 呼び出しの throw、state の不変条件 guard の検査）を有効化する予定で、その配線は後続の変更で行う。
+- 開発入口は strict モードで動く。現在の state と異なる state の action を呼ぶと、action 名・現在の state・期待する state を含むエラーで throw する（例: `action "save" called in state "saved", expected "editing"`）。通常入口（production）では従来通り黙って無視する。wrong-state 呼び出しは競合（連打、非同期完了の遅延など）でも起こり得るため、本番で落とさず開発時にだけバグとして表面化させる。state の不変条件 guard の検査も将来この strict モードに載せる予定である。
 - 本番でも開発入口と同じ厳しさで動かしたい場合は、`nase/dev` と明示的に import する逃げ道を用意する。ただし `nase` と `nase/dev` が両方バンドルに入ると core が2コピーになるため、全体を厳しくしたい場合はバンドラ側で `nase` への import を `nase/dev` へ差し替える（alias 等）のが望ましい。
 
 ---

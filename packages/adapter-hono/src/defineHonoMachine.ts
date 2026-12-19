@@ -196,7 +196,9 @@ function spawnEndpoint(
     "abort",
     () => {
       currentController?.abort();
-      machine.actions.pending.cancel();
+      if (machine.getSnapshot().state === "pending") {
+        machine.actions.pending.cancel();
+      }
     },
     { once: true },
   );
