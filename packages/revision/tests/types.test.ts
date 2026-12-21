@@ -110,6 +110,32 @@ describe("revision types", () => {
     expectTypeOf(collisions).toBeFunction();
   });
 
+  it("rejects undo/redo transitions at type level", () => {
+    const collisions = () => {
+      const undoDoc = defineMachine<DocValues>()({
+        initial: { state: "editing", value: { text: "" } },
+        states: {
+          editing: { transitions: { undo: (curr) => curr } },
+          saved: { transitions: {} },
+          closed: { transitions: {} },
+        },
+      });
+      // @ts-expect-error editing already has an undo transition
+      defineRevisionMachineFrom(undoDoc);
+      const redoDoc = defineMachine<DocValues>()({
+        initial: { state: "editing", value: { text: "" } },
+        states: {
+          editing: { transitions: {} },
+          saved: { transitions: {} },
+          closed: { transitions: { redo: (curr) => curr } },
+        },
+      });
+      // @ts-expect-error closed already has a redo transition
+      defineRevisionMachineFrom(redoDoc);
+    };
+    expectTypeOf(collisions).toBeFunction();
+  });
+
   it("exposes RevisionMachineFactory as the return type", () => {
     type Factory = ReturnType<typeof defineRevisionMachineFrom<DocValues, never>>;
     expectTypeOf<Factory>().toMatchTypeOf<RevisionMachineFactory<DocValues, never>>();

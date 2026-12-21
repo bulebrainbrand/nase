@@ -155,6 +155,67 @@ describe("defineRevisionMachineFrom", () => {
     expect(machine.getSnapshot().value).toEqual({ text: "1" });
   });
 
+  it("pushes nothing when limit is 0", () => {
+    const machine = defineRevisionMachineFrom(createDoc(), { limit: 0 }).spawn();
+    machine.actions.editing.input("a");
+    machine.actions.editing.input("ab");
+    expect(machine.getSnapshot()).toMatchObject({ value: { text: "ab" }, past: [] });
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot().value).toEqual({ text: "ab" });
+  });
+
+  it("throws for limits that are not non-negative integers", () => {
+    for (const limit of [-1, Number.NaN, 1.5, Number.POSITIVE_INFINITY]) {
+      expect(() => defineRevisionMachineFrom(createDoc(), { limit })).toThrow(
+        `limit must be a non-negative integer, got ${limit}`,
+      );
+    }
+  });
+
+  it("caps past at limit on redo after spawning with excess history", () => {
+    const machine = defineRevisionMachineFrom(createDoc(), { limit: 2 }).spawn({
+      state: "editing",
+      value: { text: "c" },
+      past: [
+        { state: "editing", value: { text: "a" } },
+        { state: "editing", value: { text: "b" } },
+        { state: "editing", value: { text: "bc" } },
+      ],
+      future: [{ state: "editing", value: { text: "d" } }],
+    });
+    machine.actions.editing.redo();
+    expect(machine.getSnapshot()).toMatchObject({ value: { text: "d" } });
+    expect(machine.getSnapshot().past).toEqual([
+      { state: "editing", value: { text: "bc" } },
+      { state: "editing", value: { text: "c" } },
+    ]);
+  });
+
+  it("pushes transitions returning a new value object with the same content", () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    machine.actions.editing.input("a");
+    machine.actions.editing.input("a");
+    expect(machine.getSnapshot().past).toHaveLength(2);
+  });
+
+  it("pushes void-state transitions returning a value through a cast", () => {
+    const doc = defineMachine<DocValues>()({
+      initial: { state: "closed" },
+      states: {
+        editing: { transitions: {} },
+        saved: { transitions: {} },
+        closed: {
+          transitions: {
+            stay: () => ({ state: "closed", value: { text: "x" } }) as never,
+          },
+        },
+      },
+    });
+    const machine = defineRevisionMachineFrom(doc).spawn();
+    machine.actions.closed.stay();
+    expect(machine.getSnapshot().past).toEqual([{ state: "closed" }]);
+  });
+
   it("defaults limit to 100", () => {
     const machine = defineRevisionMachineFrom(createDoc()).spawn();
     for (let i = 1; i <= 101; i++) {
@@ -200,7 +261,7 @@ describe("defineRevisionMachineFrom", () => {
         closed: { transitions: {} },
       },
     });
-    expect(() => defineRevisionMachineFrom(doc)).toThrow(
+    expect(() => defineRevisionMachineFrom(doc as never)).toThrow(
       'state "editing" already has an undo/redo transition',
     );
   });
@@ -214,7 +275,7 @@ describe("defineRevisionMachineFrom", () => {
         closed: { transitions: {} },
       },
     });
-    expect(() => defineRevisionMachineFrom(doc)).toThrow(
+    expect(() => defineRevisionMachineFrom(doc as never)).toThrow(
       'state "saved" already has an undo/redo transition',
     );
   });

@@ -60,7 +60,15 @@ const extraOf = (snap: InternalSnap): Record<string, unknown> => {
 };
 
 const samePlain = (a: AnySnap, b: AnySnap): boolean =>
-  Object.keys(a).every((key) => Object.is(a[key as keyof AnySnap], b[key as keyof AnySnap]));
+  a.state === b.state && Object.is(a.value, b.value);
+
+type ReservedAction<
+  V extends Record<string, unknown>,
+  T extends StatesByState<V, Extra>,
+  Extra extends object,
+> = {
+  [S in keyof V & string]: keyof T[S]["transitions"] & ("undo" | "redo");
+}[keyof V & string];
 
 export function defineRevisionMachineFrom<
   V extends Record<string, unknown>,
@@ -68,10 +76,18 @@ export function defineRevisionMachineFrom<
   Extra extends object = {},
 >(
   source: MachineFactory<V, T, Extra> &
-    (keyof Extra & ("past" | "future") extends never ? unknown : never),
+    (keyof Extra & ("past" | "future") extends never ? unknown : never) &
+    (ReservedAction<V, T, Extra> extends never ? unknown : never),
   options?: { limit?: number },
 ): RevisionMachineFactory<V, T, Extra> {
   const limit = options?.limit ?? 100;
+  if (!Number.isInteger(limit) || limit < 0) {
+    throw new Error(
+      `defineRevisionMachineFrom: limit must be a non-negative integer, got ${limit}`,
+    );
+  }
+  const capPast = (past: readonly AnySnap[]): readonly AnySnap[] =>
+    limit === 0 ? [] : past.slice(-limit);
 
   const states: Record<string, { assert?: unknown; transitions: Record<string, unknown> }> = {};
   for (const state of Object.keys(source.states)) {
@@ -90,7 +106,7 @@ export function defineRevisionMachineFrom<
         }
         return {
           ...next,
-          past: [...curr.past, plain(curr)].slice(-limit),
+          past: capPast([...curr.past, plain(curr)]),
           future: [],
         };
       };
@@ -111,7 +127,7 @@ export function defineRevisionMachineFrom<
       return {
         ...target,
         ...extraOf(curr),
-        past: [...curr.past, plain(curr)],
+        past: capPast([...curr.past, plain(curr)]),
         future: curr.future.slice(1),
       };
     };
