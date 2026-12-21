@@ -1,0 +1,332 @@
+import { describe, expect, it } from "vite-plus/test";
+import { createMachine, defineMachine } from "nase";
+import { defineRevisionMachineFrom } from "../src/index";
+
+type DocValues = {
+  editing: { text: string };
+  saved: { text: string };
+  closed: void;
+};
+
+const assertEditing = (snap: { value: { text: string } }) => {
+  if (snap.value.text.length > 10) throw new Error("too long");
+};
+
+const createDoc = () =>
+  defineMachine<DocValues>()({
+    initial: { state: "editing", value: { text: "" } },
+    states: {
+      editing: {
+        assert: assertEditing,
+        transitions: {
+          input: (_curr, text: string) => ({ state: "editing", value: { text } }),
+          touch: (curr) => curr,
+          save: (curr) => ({ state: "saved", value: curr.value }),
+          close: () => ({ state: "closed" }),
+        },
+      },
+      saved: {
+        transitions: {
+          edit: (curr) => ({ state: "editing", value: curr.value }),
+          close: () => ({ state: "closed" }),
+        },
+      },
+      closed: {
+        transitions: {
+          reopen: () => ({ state: "editing", value: { text: "" } }),
+        },
+      },
+    },
+  });
+
+describe("defineRevisionMachineFrom", () => {
+  it("returns a machine factory with empty history in initial", () => {
+    const revision = defineRevisionMachineFrom(createDoc());
+    expect(revision.initial).toEqual({
+      state: "editing",
+      value: { text: "" },
+      past: [],
+      future: [],
+    });
+    expect(typeof revision.states.editing.transitions.undo).toBe("function");
+    expect(typeof revision.states.closed.transitions.redo).toBe("function");
+  });
+
+  it("lifts assert from the source definition", () => {
+    const doc = createDoc();
+    const revision = defineRevisionMachineFrom(doc);
+    expect(revision.states.editing.assert).toBe(assertEditing);
+    expect(revision.states.saved.assert).toBeUndefined();
+  });
+
+  it("pushes history and undoes/redoes within a state", () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    machine.actions.editing.input("a");
+    machine.actions.editing.input("ab");
+    expect(machine.getSnapshot().past).toEqual([
+      { state: "editing", value: { text: "" } },
+      { state: "editing", value: { text: "a" } },
+    ]);
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "editing",
+      value: { text: "a" },
+      future: [{ state: "editing", value: { text: "ab" } }],
+    });
+    machine.actions.editing.redo();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "editing",
+      value: { text: "ab" },
+      future: [],
+    });
+    expect(machine.getSnapshot().past).toHaveLength(2);
+    machine.actions.editing.input("abc");
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot().past).toEqual([
+      { state: "editing", value: { text: "" } },
+      { state: "editing", value: { text: "a" } },
+    ]);
+  });
+
+  it("undoes across states including void states", () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    machine.actions.editing.input("a");
+    machine.actions.editing.save();
+    machine.actions.saved.close();
+    expect(machine.getSnapshot().state).toBe("closed");
+    expect("value" in machine.getSnapshot()).toBe(false);
+    machine.actions.closed.undo();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "saved",
+      value: { text: "a" },
+    });
+    machine.actions.saved.undo();
+    expect(machine.getSnapshot().state).toBe("editing");
+    machine.actions.editing.redo();
+    machine.actions.saved.redo();
+    expect(machine.getSnapshot().state).toBe("closed");
+    expect("value" in machine.getSnapshot()).toBe(false);
+  });
+
+  it("clears future on a new transition", () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    machine.actions.editing.input("a");
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot().future).toHaveLength(1);
+    machine.actions.editing.input("b");
+    expect(machine.getSnapshot().future).toEqual([]);
+    machine.actions.editing.redo();
+    expect(machine.getSnapshot().value).toEqual({ text: "b" });
+  });
+
+  it("does not push no-op transitions", () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    machine.actions.editing.touch();
+    expect(machine.getSnapshot().past).toEqual([]);
+    machine.actions.editing.input("a");
+    machine.actions.editing.undo();
+    machine.actions.editing.touch();
+    expect(machine.getSnapshot().future).toHaveLength(1);
+    machine.actions.editing.redo();
+    expect(machine.getSnapshot().value).toEqual({ text: "a" });
+  });
+
+  it("treats empty undo and redo as no-ops", () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    const before = machine.getSnapshot();
+    machine.actions.editing.undo();
+    machine.actions.editing.redo();
+    expect(machine.getSnapshot()).toBe(before);
+  });
+
+  it("caps past at limit dropping the oldest entries", () => {
+    const machine = defineRevisionMachineFrom(createDoc(), { limit: 2 }).spawn();
+    machine.actions.editing.input("1");
+    machine.actions.editing.input("12");
+    machine.actions.editing.input("123");
+    expect(machine.getSnapshot().past).toEqual([
+      { state: "editing", value: { text: "1" } },
+      { state: "editing", value: { text: "12" } },
+    ]);
+    machine.actions.editing.undo();
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot().value).toEqual({ text: "1" });
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot().value).toEqual({ text: "1" });
+  });
+
+  it("defaults limit to 100", () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    for (let i = 1; i <= 101; i++) {
+      machine.actions.editing.input(String(i));
+    }
+    expect(machine.getSnapshot().past).toHaveLength(100);
+    expect(machine.getSnapshot().past[0]).toEqual({
+      state: "editing",
+      value: { text: "1" },
+    });
+  });
+
+  it("spawns from a snapshot with history", () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn({
+      state: "saved",
+      value: { text: "hi" },
+      past: [{ state: "editing", value: { text: "h" } }],
+      future: [{ state: "closed" }],
+    });
+    machine.actions.saved.undo();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "editing",
+      value: { text: "h" },
+    });
+    machine.actions.editing.redo();
+    machine.actions.saved.redo();
+    expect(machine.getSnapshot().state).toBe("closed");
+  });
+
+  it("works through createMachine", () => {
+    const machine = createMachine(defineRevisionMachineFrom(createDoc()));
+    machine.actions.editing.input("z");
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot().value).toEqual({ text: "" });
+  });
+
+  it("throws when a state already has an undo transition", () => {
+    const doc = defineMachine<DocValues>()({
+      initial: { state: "editing", value: { text: "" } },
+      states: {
+        editing: { transitions: { undo: (curr) => curr } },
+        saved: { transitions: {} },
+        closed: { transitions: {} },
+      },
+    });
+    expect(() => defineRevisionMachineFrom(doc)).toThrow(
+      'state "editing" already has an undo/redo transition',
+    );
+  });
+
+  it("throws when a state already has a redo transition", () => {
+    const doc = defineMachine<DocValues>()({
+      initial: { state: "editing", value: { text: "" } },
+      states: {
+        editing: { transitions: {} },
+        saved: { transitions: { redo: (curr) => curr } },
+        closed: { transitions: {} },
+      },
+    });
+    expect(() => defineRevisionMachineFrom(doc)).toThrow(
+      'state "saved" already has an undo/redo transition',
+    );
+  });
+});
+
+type DocExtra = { readonly revision: number; readonly dirty: boolean };
+
+const createExtraDoc = () =>
+  defineMachine<DocValues, DocExtra>()({
+    initial: {
+      state: "editing",
+      value: { text: "" },
+      revision: 0,
+      dirty: false,
+    },
+    states: {
+      editing: {
+        transitions: {
+          input: (curr, text: string) => ({
+            state: "editing",
+            value: { text },
+            revision: curr.revision + 1,
+            dirty: true,
+          }),
+          touch: (curr) => ({ ...curr, revision: curr.revision + 1 }),
+          save: (curr) => ({ ...curr, state: "saved", dirty: false }),
+          close: ({ value: _value, ...rest }) => ({ ...rest, state: "closed" }),
+        },
+      },
+      saved: {
+        transitions: {
+          edit: (curr) => ({ ...curr, state: "editing" }),
+          close: ({ value: _value, ...rest }) => ({ ...rest, state: "closed" }),
+        },
+      },
+      closed: {
+        transitions: {
+          reopen: (curr) => ({
+            ...curr,
+            state: "editing",
+            value: { text: "" },
+          }),
+        },
+      },
+    },
+  });
+
+describe("defineRevisionMachineFrom with Extra", () => {
+  it("merges source Extra and does not rewind it on undo/redo", () => {
+    const machine = defineRevisionMachineFrom(createExtraDoc()).spawn();
+    machine.actions.editing.input("a");
+    expect(machine.getSnapshot()).toMatchObject({ revision: 1, dirty: true });
+    expect(machine.getSnapshot().past).toEqual([{ state: "editing", value: { text: "" } }]);
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot()).toMatchObject({
+      value: { text: "" },
+      revision: 1,
+      dirty: true,
+    });
+    machine.actions.editing.redo();
+    expect(machine.getSnapshot()).toMatchObject({
+      value: { text: "a" },
+      revision: 1,
+    });
+  });
+
+  it("keeps history through spread-curr transitions", () => {
+    const machine = defineRevisionMachineFrom(createExtraDoc()).spawn();
+    machine.actions.editing.input("a");
+    machine.actions.editing.save();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "saved",
+      dirty: false,
+    });
+    expect(machine.getSnapshot().past).toHaveLength(2);
+    machine.actions.saved.undo();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "editing",
+      dirty: false,
+    });
+  });
+
+  it("does not push Extra-only changes or clear future for them", () => {
+    const machine = defineRevisionMachineFrom(createExtraDoc()).spawn();
+    machine.actions.editing.touch();
+    expect(machine.getSnapshot()).toMatchObject({ revision: 1, past: [] });
+    machine.actions.editing.input("a");
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot().future).toHaveLength(1);
+    machine.actions.editing.touch();
+    expect(machine.getSnapshot().future).toHaveLength(1);
+    machine.actions.editing.redo();
+    expect(machine.getSnapshot()).toMatchObject({
+      value: { text: "a" },
+      revision: 3,
+    });
+  });
+
+  it("preserves Extra when undoing into a void state", () => {
+    const machine = defineRevisionMachineFrom(createExtraDoc()).spawn();
+    machine.actions.editing.input("a");
+    machine.actions.editing.close();
+    expect(machine.getSnapshot()).toMatchObject({ state: "closed", revision: 1 });
+    expect("value" in machine.getSnapshot()).toBe(false);
+    machine.actions.closed.undo();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "editing",
+      value: { text: "a" },
+      revision: 1,
+    });
+    machine.actions.editing.redo();
+    expect(machine.getSnapshot().state).toBe("closed");
+    expect("value" in machine.getSnapshot()).toBe(false);
+  });
+});

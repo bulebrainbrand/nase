@@ -372,6 +372,25 @@ api.health.$get.spawn();
 - `signal` は寿命の意味論で、abort すると `cancelled` へ遷移し、その後の `retry` では復活しない。base URL・fetch・headers は `hc` クライアント側の責務のまま。
 - body の parse は content-type 判定で json / text のみ。204 / 205 と空 body は `data: undefined`。blob / formData / stream を返すエンドポイントは対象外。`$url` / `$path` / `$ws` は落とす。
 
+### 4.5 Revision（`packages/revision`・opt-in）
+
+`@nase/revision` は definition（`MachineFactory`）を undo / redo 付き definition へ変換する。戻り値も素の `MachineFactory` で、undo / redo は全 state の actions 内にある。履歴は snapshot の追加フィールド `past` / `future` で、canUndo は `snap.past.length` で読む。
+
+```ts
+import { defineRevisionMachineFrom } from "@nase/revision";
+
+const revision = defineRevisionMachineFrom(docDefinition, { limit: 100 });
+const machine = revision.spawn();
+machine.actions.editing.input("a");
+machine.actions.editing.undo();
+```
+
+- 線引きは「`value` は時間軸の上、`Extra` は時間軸の外」。履歴エントリは `{ state, value }` のみで、元の `Extra` は合成されるが undo / redo で巻き戻らない。`Extra` のみ変わる遷移は履歴に積まず、`future` も消さない。巻き戻したいもの（選択範囲など）は `value` 側に置く。
+- coalesce はしない。履歴の粒度は利用者の遷移設計で決める。no-op（state と value が同一）は積まず、新規遷移で `future` を消す。`limit`（既定100）を超えたら古いものから落とす。空の `past` への undo / 空の `future` への redo は no-op。
+- 元の `Extra` に `past` / `future` がある場合（revision の二重適用を含む）は型で弾く。どの state にも `undo` / `redo` という名前の遷移があれば定義時に throw する。spawn は履歴あり snapshot のみ受ける（保存した snapshot の復元は `spawn(saved)`）。
+- assert はそのまま持ち上げる。assert は `value` 側の不変条件を見る前提で、`Extra` と value の組み合わせを検査する assert は、undo で生まれる組み合わせに弾かれることがある。
+- 遷移の外部副作用は undo されない。undo で state に再入すると `when` ハンドラは再実行される。ドキュメント / editor 系 Machine 向きで、効果駆動の Machine には向かない。
+
 ---
 
 ## 5. リファレンス実装例（動作確認用サンプル）

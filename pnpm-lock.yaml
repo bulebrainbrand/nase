@@ -68,6 +68,12 @@ importers:
 
   packages/nase: {}
 
+  packages/revision:
+    dependencies:
+      nase:
+        specifier: workspace:*
+        version: link:../nase
+
   packages/router:
     dependencies:
       '@nase/jsx':
