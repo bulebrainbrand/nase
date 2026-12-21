@@ -1,4 +1,4 @@
-import { defineMachine } from "nase";
+import type * as Nase from "nase";
 import type { AssertFn, MachineFactory, Snapshot, SnapshotFor, StatesByState } from "nase";
 
 export type RevisionExtra<V extends Record<string, unknown>> = {
@@ -70,72 +70,75 @@ type ReservedAction<
   [S in keyof V & string]: keyof T[S]["transitions"] & ("undo" | "redo");
 }[keyof V & string];
 
-export function defineRevisionMachineFrom<
-  V extends Record<string, unknown>,
-  T extends StatesByState<V, Extra>,
-  Extra extends object = {},
->(
-  source: MachineFactory<V, T, Extra> &
-    (keyof Extra & ("past" | "future") extends never ? unknown : never) &
-    (ReservedAction<V, T, Extra> extends never ? unknown : never),
-  options?: { limit?: number },
-): RevisionMachineFactory<V, T, Extra> {
-  const limit = options?.limit ?? 100;
-  if (!Number.isInteger(limit) || limit < 0) {
-    throw new Error(
-      `defineRevisionMachineFrom: limit must be a non-negative integer, got ${limit}`,
-    );
-  }
-  const capPast = (past: readonly AnySnap[]): readonly AnySnap[] =>
-    limit === 0 ? [] : past.slice(-limit);
-
-  const states: Record<string, { assert?: unknown; transitions: Record<string, unknown> }> = {};
-  for (const state of Object.keys(source.states)) {
-    const original = source.states[state as keyof V & string];
-    if ("undo" in original.transitions || "redo" in original.transitions) {
+export function createDefineRevisionMachineFrom(defineMachine: typeof Nase.defineMachine) {
+  return function defineRevisionMachineFrom<
+    V extends Record<string, unknown>,
+    T extends StatesByState<V, Extra>,
+    Extra extends object = {},
+  >(
+    source: MachineFactory<V, T, Extra> &
+      (keyof Extra & ("past" | "future") extends never ? unknown : never) &
+      (ReservedAction<V, T, Extra> extends never ? unknown : never),
+    options?: { limit?: number },
+  ): RevisionMachineFactory<V, T, Extra> {
+    const limit = options?.limit ?? 100;
+    if (!Number.isInteger(limit) || limit < 0) {
       throw new Error(
-        `defineRevisionMachineFrom: state "${state}" already has an undo/redo transition`,
+        `defineRevisionMachineFrom: limit must be a non-negative integer, got ${limit}`,
       );
     }
-    const transitions: Record<string, unknown> = {};
-    for (const [name, fn] of Object.entries(original.transitions)) {
-      transitions[name] = (curr: InternalSnap, ...args: unknown[]) => {
-        const next = (fn as (...a: unknown[]) => AnySnap)(curr, ...args);
-        if (samePlain(plain(curr), plain(next as InternalSnap))) {
-          return { ...next, past: curr.past, future: curr.future };
-        }
+    const capPast = (past: readonly AnySnap[]): readonly AnySnap[] =>
+      limit === 0 ? [] : past.slice(-limit);
+
+    const states: Record<string, { assert?: unknown; transitions: Record<string, unknown> }> =
+      Object.create(null);
+    for (const state of Object.keys(source.states)) {
+      const original = source.states[state as keyof V & string];
+      if ("undo" in original.transitions || "redo" in original.transitions) {
+        throw new Error(
+          `defineRevisionMachineFrom: state "${state}" already has an undo/redo transition`,
+        );
+      }
+      const transitions: Record<string, unknown> = Object.create(null);
+      for (const [name, fn] of Object.entries(original.transitions)) {
+        transitions[name] = (curr: InternalSnap, ...args: unknown[]) => {
+          const next = (fn as (...a: unknown[]) => AnySnap)(curr, ...args);
+          if (samePlain(plain(curr), plain(next as InternalSnap))) {
+            return { ...next, past: curr.past, future: curr.future };
+          }
+          return {
+            ...next,
+            past: capPast([...curr.past, plain(curr)]),
+            future: [],
+          };
+        };
+      }
+      transitions.undo = (curr: InternalSnap) => {
+        const target = curr.past.at(-1);
+        if (!target) return curr;
         return {
-          ...next,
-          past: capPast([...curr.past, plain(curr)]),
-          future: [],
+          ...target,
+          ...extraOf(curr),
+          past: capPast(curr.past.slice(0, -1)),
+          future: [plain(curr), ...curr.future],
         };
       };
+      transitions.redo = (curr: InternalSnap) => {
+        const target = curr.future[0];
+        if (!target) return curr;
+        return {
+          ...target,
+          ...extraOf(curr),
+          past: capPast([...curr.past, plain(curr)]),
+          future: curr.future.slice(1),
+        };
+      };
+      states[state] = { assert: original.assert, transitions };
     }
-    transitions.undo = (curr: InternalSnap) => {
-      const target = curr.past.at(-1);
-      if (!target) return curr;
-      return {
-        ...target,
-        ...extraOf(curr),
-        past: curr.past.slice(0, -1),
-        future: [plain(curr), ...curr.future],
-      };
-    };
-    transitions.redo = (curr: InternalSnap) => {
-      const target = curr.future[0];
-      if (!target) return curr;
-      return {
-        ...target,
-        ...extraOf(curr),
-        past: capPast([...curr.past, plain(curr)]),
-        future: curr.future.slice(1),
-      };
-    };
-    states[state] = { assert: original.assert, transitions };
-  }
 
-  return defineMachine({
-    initial: { ...(source.initial as AnySnap), past: [], future: [] },
-    states,
-  } as never) as RevisionMachineFactory<V, T, Extra>;
+    return defineMachine({
+      initial: { ...(source.initial as AnySnap), past: [], future: [] },
+      states,
+    } as never) as RevisionMachineFactory<V, T, Extra>;
+  };
 }

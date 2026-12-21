@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createMachine, defineMachine } from "nase";
+import { createMachine, defineMachine, when } from "nase";
 import { defineRevisionMachineFrom } from "../src/index";
 
 type DocValues = {
@@ -389,5 +389,131 @@ describe("defineRevisionMachineFrom with Extra", () => {
     machine.actions.editing.redo();
     expect(machine.getSnapshot().state).toBe("closed");
     expect("value" in machine.getSnapshot()).toBe(false);
+  });
+});
+
+describe("defineRevisionMachineFrom with reserved keys", () => {
+  it("keeps a __proto__ state and its actions", () => {
+    type Values = {
+      ["__proto__"]: { count: number };
+      normal: void;
+    };
+    const doc = defineMachine<Values>()({
+      initial: { state: "__proto__", value: { count: 0 } },
+      states: {
+        ["__proto__"]: {
+          transitions: {
+            increment: (curr) => ({
+              state: "__proto__",
+              value: { count: curr.value.count + 1 },
+            }),
+            leave: () => ({ state: "normal" }),
+          },
+        },
+        normal: {
+          transitions: {
+            back: () => ({ state: "__proto__", value: { count: 0 } }),
+          },
+        },
+      },
+    });
+    const revision = defineRevisionMachineFrom(doc);
+    expect(Object.keys(revision.states)).toContain("__proto__");
+    const machine = revision.spawn();
+    machine.actions["__proto__"].increment();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "__proto__",
+      value: { count: 1 },
+      past: [{ state: "__proto__", value: { count: 0 } }],
+    });
+    machine.actions["__proto__"].leave();
+    expect(machine.getSnapshot().state).toBe("normal");
+    machine.actions.normal.undo();
+    expect(machine.getSnapshot()).toMatchObject({
+      state: "__proto__",
+      value: { count: 1 },
+    });
+    machine.actions["__proto__"].undo();
+    expect(machine.getSnapshot()).toMatchObject({ value: { count: 0 } });
+  });
+
+  it("keeps a __proto__ transition", () => {
+    type Values = { idle: { count: number } };
+    const doc = defineMachine<Values>()({
+      initial: { state: "idle", value: { count: 0 } },
+      states: {
+        idle: {
+          transitions: {
+            ["__proto__"]: (curr) => ({
+              state: "idle",
+              value: { count: curr.value.count + 1 },
+            }),
+          },
+        },
+      },
+    });
+    const machine = defineRevisionMachineFrom(doc).spawn();
+    machine.actions.idle["__proto__"]();
+    expect(machine.getSnapshot()).toMatchObject({
+      value: { count: 1 },
+      past: [{ state: "idle", value: { count: 0 } }],
+    });
+    machine.actions.idle.undo();
+    expect(machine.getSnapshot()).toMatchObject({ value: { count: 0 } });
+  });
+
+  it("caps past at limit on undo after spawning with excess history", () => {
+    const machine = defineRevisionMachineFrom(createDoc(), { limit: 2 }).spawn({
+      state: "editing",
+      value: { text: "d" },
+      past: [
+        { state: "editing", value: { text: "a" } },
+        { state: "editing", value: { text: "b" } },
+        { state: "editing", value: { text: "c" } },
+      ],
+      future: [],
+    });
+    expect(machine.getSnapshot().past).toHaveLength(3);
+    machine.actions.editing.undo();
+    expect(machine.getSnapshot()).toMatchObject({ value: { text: "c" } });
+    expect(machine.getSnapshot().past).toEqual([
+      { state: "editing", value: { text: "a" } },
+      { state: "editing", value: { text: "b" } },
+    ]);
+  });
+});
+
+describe("defineRevisionMachineFrom with when", () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("does not restart the handler for a same-microtask round trip", async () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    let runs = 0;
+    machine.attach(
+      when("editing", () => {
+        runs++;
+      }),
+    );
+    machine.actions.editing.save();
+    machine.actions.saved.undo();
+    await tick();
+    expect(machine.getSnapshot().state).toBe("editing");
+    expect(runs).toBe(1);
+  });
+
+  it("restarts the handler for observed re-entry across microtasks", async () => {
+    const machine = defineRevisionMachineFrom(createDoc()).spawn();
+    let runs = 0;
+    machine.attach(
+      when("editing", () => {
+        runs++;
+      }),
+    );
+    machine.actions.editing.save();
+    await tick();
+    machine.actions.saved.undo();
+    await tick();
+    expect(machine.getSnapshot().state).toBe("editing");
+    expect(runs).toBe(2);
   });
 });
