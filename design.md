@@ -17,44 +17,69 @@ Reactの `useState` / `useEffect` / `useContext` がもたらす複雑さ（レ�
 ### 2.1 型定義（TypeScript）
 
 ```ts
-export type Snapshot<ValueByState extends Record<string, unknown>> = {
+type BaseSnapshot<ValueByState extends Record<string, unknown>> = {
   [S in keyof ValueByState & string]: ValueByState[S] extends void
     ? { readonly state: S; readonly value?: ValueByState[S] }
     : { readonly state: S; readonly value: ValueByState[S] };
 }[keyof ValueByState & string];
 
+// Extra は state に直交する machine 全体のメタデータ（全stateで同じ型）
+export type Snapshot<
+  ValueByState extends Record<string, unknown>,
+  Extra extends object = {}
+> = keyof Extra extends never
+  ? BaseSnapshot<ValueByState>
+  : BaseSnapshot<ValueByState> & Extra;
+
 export type SnapshotFor<
   ValueByState extends Record<string, unknown>,
-  S extends keyof ValueByState & string
-> = Extract<Snapshot<ValueByState>, { state: S }>;
+  S extends keyof ValueByState & string,
+  Extra extends object = {}
+> = Extract<Snapshot<ValueByState, Extra>, { state: S }>;
 
 // state S のときだけ呼べるtransition。curr はそのstateのsnapshotに絞られる
 export type StateTransitions<
   ValueByState extends Record<string, unknown>,
-  S extends keyof ValueByState & string
+  S extends keyof ValueByState & string,
+  Extra extends object = {}
 > = Record<
   string,
-  (curr: SnapshotFor<ValueByState, S>, ...args: any[]) => Snapshot<ValueByState>
+  (
+    curr: SnapshotFor<ValueByState, S, Extra>,
+    ...args: any[]
+  ) => Snapshot<ValueByState, Extra>
 >;
 
 // state S の不変条件assert。型では表現できない制約を書き、違反したらthrowする
 export type AssertFn<
   ValueByState extends Record<string, unknown>,
-  S extends keyof ValueByState & string
-> = (snapshot: SnapshotFor<ValueByState, S>) => void;
+  S extends keyof ValueByState & string,
+  Extra extends object = {}
+> = (snapshot: SnapshotFor<ValueByState, S, Extra>) => void;
 
 export interface StateDefinition<
   ValueByState extends Record<string, unknown>,
   S extends keyof ValueByState & string,
-  T extends StateTransitions<ValueByState, S> = StateTransitions<ValueByState, S>
+  Extra extends object = {},
+  T extends StateTransitions<ValueByState, S, Extra> = StateTransitions<
+    ValueByState,
+    S,
+    Extra
+  >
 > {
-  assert?: AssertFn<ValueByState, S>;
+  assert?: AssertFn<ValueByState, S, Extra>;
   transitions: T;
 }
 
 // 全state必須。statesのキーがstate台帳になり、definitionから全stateを列挙できる
-export type StatesByState<ValueByState extends Record<string, unknown>> = {
-  [S in keyof ValueByState & string]: StateDefinition<ValueByState, S>;
+export type StatesByState<
+  ValueByState extends Record<string, unknown>,
+  Extra extends object = {}
+> = {
+  [S in keyof ValueByState & string]: {
+    assert?: AssertFn<ValueByState, S, Extra>;
+    transitions: StateTransitions<ValueByState, S, Extra>;
+  };
 };
 
 export type ActionsFrom<T extends Record<string, (...args: any[]) => any>> = {
@@ -67,7 +92,8 @@ export type NoActions = Record<never, never>;
 
 export type ActionsByState<
   ValueByState extends Record<string, unknown>,
-  T extends StatesByState<ValueByState>
+  T extends StatesByState<ValueByState, Extra>,
+  Extra extends object = {}
 > = {
   [S in keyof ValueByState & string]: keyof T[S]["transitions"] extends never
     ? NoActions
@@ -77,15 +103,10 @@ export type ActionsByState<
 export type ActionsFor<S extends SnapshotLike, A> =
   S["state"] extends keyof A ? A[S["state"]] : A;
 
-// Mount/User が受け取る { state, value, actions } の判別union
+// Mount/User が受け取る snapshot + actions の判別union。
+// snapshot の追加フィールド（Extra）は落とさない
 export type SnapshotWithActions<S extends SnapshotLike, A> = S extends SnapshotLike
-  ? S extends { value: infer V }
-    ? { readonly state: S["state"]; readonly value: V; readonly actions: ActionsFor<S, A> }
-    : {
-        readonly state: S["state"];
-        readonly value?: S["value"];
-        readonly actions: ActionsFor<S, A>;
-      }
+  ? S & { readonly actions: ActionsFor<S, A> }
   : never;
 
 // User: Setupフェーズで初期化を行い、Updateフェーズのコールバックを返す
@@ -106,6 +127,8 @@ export interface Machine<SnapshotType extends SnapshotLike, A> {
 `defineMachine` で設計図（ファクトリ）を定義し、`.spawn()` で実体を生成できるようにする（グローバルなシングルトンにも、動的な複数インスタンスにも対応するため）。
 
 `.spawn(initial?)` に初期snapshotを渡すと、定義の `initial` を上書きして任意のstate・valueから開始できる（snapshotの復元や、生成直後に特定のstateへinputを注入する用途）。省略時は定義の `initial` から開始する。`createMachine(definition, initial?)` とカリー化形式 `createMachine<V>()(definition, initial?)` も同じく第二引数で初期snapshotを受け取る。
+
+snapshotには `Extra` 型引数で追加フィールドを持たせられる（`defineMachine<V, Extra>()` / `createMachine<V, Extra>()`、省略時は追加なしで従来通り）。使い分けの基準は、**`value` は state に依存するドメイン状態**（stateごとに型が変わり、voidにもなる）、**`Extra` は state に直交する machine 全体のメタデータ**（全stateで同じ型で存在する。例: undo/redo の履歴 `past` / `future`、リビジョン番号）である。特定のstateでのみ意味を持つデータは `value` 側に置く。transition / assert の `curr`・遷移先・`spawn(initial)` はいずれも Extra 込みの snapshot で、Extra を欠いた snapshot は型エラーになる。`attach` で渡る snapshot（actions付き）にも Extra はそのまま残る。
 
 definitionは `{ initial, states }` 形式で、`states` には全stateを必ず書く（終端stateは `transitions: {}` と明示する）。各stateには任意で `assert` を書ける。assertはそのstateの不変条件で、型では表現できない制約（例: `saved` の本文は空でない）を書き、違反したらthrowする。throwは「バグがある」という意味であり、遷移を許可するかどうかを決める条件分岐ではない。検査は開発入口のstrictモードでのみ行い（2.3節参照）、遷移先stateのassertをcommit前に実行する。違反した遷移は成立せず現在のstateが維持され、例外はaction呼び出し側へ伝播する。同state内のvalue変更でも検査する。`spawn()` / `spawn(initial)` の初期snapshotも同様に検査し、違反していればspawn自体がthrowする。
 
@@ -133,9 +156,10 @@ const doc = defineMachine<DocValues>()({
 ```ts
 export interface MachineDefinition<
   ValueByState extends Record<string, unknown>,
-  T extends StatesByState<ValueByState>
+  T extends StatesByState<ValueByState, Extra>,
+  Extra extends object = {}
 > {
-  initial: Snapshot<ValueByState>;
+  initial: Snapshot<ValueByState, Extra>;
   states: T;
 }
 ```
@@ -150,7 +174,7 @@ export interface MachineDefinition<
    - `controller.signal` の `abort` イベント、または返却された解除関数 `detach()` が呼ばれたら `listeners` から削除し、`controller.abort()` を実行する。
 3. **`actions` の実行とバッチ通知（Glitch防止）**:
    - `actions[state].foo(...args)` が呼ばれると、`const next = states[state].transitions.foo(current, ...args)` を同期実行し、strictモードでは遷移先stateのassertを検査してから `current` を更新する。transitionは定義されたstateからのみ実行され、現在のstateが異なる場合はno-opになる（開発入口の strict モードでは throw する。2.3節参照）。
-   - `Object.is(prev.state, next.state) && Object.is(prev.value, next.value)` の場合は通知をスキップする（ガードで弾かれた場合など）。
+   - snapshot全体（`state` / `value` / Extra の各フィールド）が前回と同一（各フィールドが `Object.is` で一致）な場合は通知をスキップする（ガードで弾かれた場合など）。Extraだけが変わる遷移でも通知する。
    - リスナーへの通知は `queueMicrotask` でマイクロタスク単位にバッチ化し、1回の同期的な連続更新（複数Machineの連鎖など）でリスナーが中途半端な状態で複数回発火するのを防ぐ。
 
 ### 2.3 development / production 二入口

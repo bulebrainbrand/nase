@@ -117,8 +117,7 @@ export function whenAny<
       const actions = guardActions(snapshot.actions, controller.signal);
       void handler(
         {
-          state: snapshot.state,
-          value: snapshot.value,
+          ...snapshot,
           actions,
         } as ScopeAt<SnapshotType, A, S>,
         controller.signal,

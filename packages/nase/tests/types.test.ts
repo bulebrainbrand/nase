@@ -220,4 +220,71 @@ describe("types", () => {
     >();
     expectTypeOf(combined.actions).toEqualTypeOf<NoActions>();
   });
+  it("keeps snapshot extra fields in snapshots, users, and state scopes", () => {
+    type Values = { editing: { text: string }; saved: { text: string } };
+    type Extra = { readonly revision: number; readonly past: readonly string[] };
+    const definition = defineMachine<Values, Extra>()({
+      initial: { state: "editing", value: { text: "" }, revision: 0, past: [] },
+      states: {
+        editing: {
+          transitions: {
+            type: (curr, text: string): Snapshot<Values, Extra> => {
+              expectTypeOf(curr.revision).toEqualTypeOf<number>();
+              expectTypeOf(curr.past).toEqualTypeOf<readonly string[]>();
+              return {
+                state: "editing",
+                value: { text },
+                revision: curr.revision + 1,
+                past: [...curr.past, curr.value.text],
+              };
+            },
+            save: (curr): Snapshot<Values, Extra> => ({
+              ...curr,
+              state: "saved",
+              value: curr.value,
+            }),
+          },
+        },
+        saved: { transitions: {} },
+      },
+    });
+    const machine = definition.spawn();
+
+    expectTypeOf(machine.getSnapshot()).toEqualTypeOf<Snapshot<Values, Extra>>();
+    expectTypeOf(definition.initial).toEqualTypeOf<Snapshot<Values, Extra>>();
+
+    machine.attach((initial) => {
+      expectTypeOf(initial.revision).toEqualTypeOf<number>();
+      if (initial.state === "editing") {
+        expectTypeOf(initial.value).toEqualTypeOf<{ text: string }>();
+        expectTypeOf(initial.actions.type).parameter(0).toEqualTypeOf<string>();
+      }
+      return (snapshot) => {
+        expectTypeOf(snapshot.past).toEqualTypeOf<readonly string[]>();
+      };
+    });
+
+    machine.attach(
+      whenAny(["editing", "saved"], (snapshot) => {
+        expectTypeOf(snapshot.revision).toEqualTypeOf<number>();
+        if (snapshot.state === "editing") {
+          expectTypeOf(snapshot.actions.type).parameter(0).toEqualTypeOf<string>();
+        }
+      }),
+    );
+
+    const combined = combine(machine, machine);
+    expectTypeOf(combined.getSnapshot().state[0]).toEqualTypeOf<"editing" | "saved">();
+
+    // @ts-expect-error spawn initial must carry the extra fields
+    definition.spawn({ state: "saved", value: { text: "hi" } });
+
+    machine.actions.editing.type("hello");
+    expect(machine.getSnapshot()).toEqual({
+      state: "editing",
+      value: { text: "hello" },
+      revision: 1,
+      past: [""],
+    });
+  });
 });
