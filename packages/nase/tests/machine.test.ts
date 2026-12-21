@@ -688,6 +688,12 @@ describe("machine", () => {
             sameFields: (curr): Snapshot<Values, Extra> => ({ ...curr }),
             dropExtra: (curr): Snapshot<Values, Extra> =>
               ({ state: curr.state, value: curr.value }) as Snapshot<Values, Extra>,
+            restoreExtra: (curr): Snapshot<Values, Extra> => ({
+              state: curr.state,
+              value: curr.value,
+              revision: 0,
+              past: [],
+            }),
             save: (curr): Snapshot<Values, Extra> => ({
               ...curr,
               state: "saved",
@@ -775,5 +781,9 @@ describe("machine", () => {
     dropped.actions.editing.dropExtra();
     await flush();
     expect(droppedRevisions).toEqual([0, undefined]);
+
+    dropped.actions.editing.restoreExtra();
+    await flush();
+    expect(droppedRevisions).toEqual([0, undefined, 0]);
   });
 });
