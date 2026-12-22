@@ -1,10 +1,7 @@
-import { defineMachine } from "nase";
-import { createDefineRevisionMachineFrom } from "./defineRevisionMachineFrom";
-
-export type {
-  RevisionExtra,
-  RevisionMachineFactory,
-  RevisionSnapshot,
-  RevisionStates,
+export {
+  defineRevisionMachineFrom,
+  type RevisionExtra,
+  type RevisionMachineFactory,
+  type RevisionSnapshot,
+  type RevisionStates,
 } from "./defineRevisionMachineFrom";
-export const defineRevisionMachineFrom = createDefineRevisionMachineFrom(defineMachine);

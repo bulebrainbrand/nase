@@ -389,7 +389,7 @@ machine.actions.editing.undo();
 - coalesce はしない。履歴の粒度は利用者の遷移設計で決める。no-op（state が同一で value が参照同一（`Object.is`）。同じ内容の新オブジェクトを返す遷移は変化扱いで積まれる）は積まず、新規遷移で `future` を消す。`limit`（既定100、非負整数以外は定義時に throw。0 は履歴を積まない）を超えたら古いものから落とす。空の `past` への undo / 空の `future` への redo は no-op。
 - 元の `Extra` に `past` / `future` がある場合（revision の二重適用を含む）は型で弾く。どの state にも `undo` / `redo` という名前の遷移があれば型で弾き、JS 利用・動的定義向けに定義時 throw も残す。spawn は履歴あり snapshot のみ受ける（保存した snapshot の復元は `spawn(saved)`。復元直後は渡された履歴をそのまま保持し、次の遷移 / undo / redo で `limit` に丸まる）。
 - assert はそのまま持ち上げる。assert は `value` 側の不変条件を見る前提で、`Extra` と value の組み合わせを検査する assert は、undo で生まれる組み合わせに弾かれることがある。
-- 入口は core と同じ二入口。`nase/dev` で作った source には `@nase/revision/dev` を使う（通常入口で再構築すると assert / wrong-state の strict 検査が消える）。`development` 条件が有効な環境では通常の `@nase/revision` import でも dev 入口に解決され、core と揃う。
+- 入口は1つだけ。strict かどうかは core の `development` 条件で決まり、通常の開発では内部の `nase` import も開発入口に解決されて core と揃う。条件に依らず全体を strict にしたい場合は `@nase/vite-plugin/production-strict` を使う（2.3節参照）。`nase/dev` と明示的に import するだけでは revision 内部の再構築には伝播しない。
 - 遷移の外部副作用は undo されない。undo で state に再入すると、観測された再入では `when` ハンドラは再実行される。ただし同一 microtask 内の往復は通知 batching で潰れ、handler は再起動しない。ドキュメント / editor 系 Machine 向きで、効果駆動の Machine には向かない。
 
 ---
