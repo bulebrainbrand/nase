@@ -27,6 +27,7 @@ export default defineConfig({
       "./packages/router",
       "./packages/jsx-adapter/shiki",
       "./packages/adapter-hono",
+      "./packages/vite-plugin",
     ],
     coverage: {
       provider: "v8",
