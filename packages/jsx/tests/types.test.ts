@@ -190,4 +190,28 @@ describe("mount type utilities", () => {
 
     expect(container.textContent).toContain("editing:0");
   });
+
+  it("rejects types that are neither a definition nor a machine", () => {
+    type SpawnOnly = { spawn: () => { state: "idle"; value: number } };
+    type Unrelated = { label: string };
+
+    expectTypeOf<MountOf<SpawnOnly>>().toEqualTypeOf<never>();
+    expectTypeOf<WhenOf<SpawnOnly>>().toEqualTypeOf<never>();
+    expectTypeOf<WhenAnyOf<SpawnOnly>>().toEqualTypeOf<never>();
+    expectTypeOf<SnapshotOf<SpawnOnly>>().toEqualTypeOf<never>();
+    expectTypeOf<RenderOf<SpawnOnly>>().toEqualTypeOf<never>();
+
+    expectTypeOf<MountOf<Unrelated>>().toEqualTypeOf<never>();
+    expectTypeOf<WhenOf<Unrelated>>().toEqualTypeOf<never>();
+    expectTypeOf<WhenAnyOf<Unrelated>>().toEqualTypeOf<never>();
+    expectTypeOf<SnapshotOf<Unrelated>>().toEqualTypeOf<never>();
+    expectTypeOf<RenderOf<Unrelated>>().toEqualTypeOf<never>();
+
+    expectTypeOf<MountOf<number>>().toEqualTypeOf<never>();
+    expectTypeOf<SnapshotOf<string>>().toEqualTypeOf<never>();
+    expectTypeOf<RenderOf<null>>().toEqualTypeOf<never>();
+    expectTypeOf<WhenOf<undefined>>().toEqualTypeOf<never>();
+    expectTypeOf<WhenAnyOf<unknown>>().toEqualTypeOf<never>();
+    expectTypeOf<SnapshotOf<never>>().toEqualTypeOf<never>();
+  });
 });
