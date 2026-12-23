@@ -372,24 +372,32 @@ type MachineOf<T> =
       ? Machine<S, A>
       : never;
 
-export type MountOf<T> =
-  MachineOf<T> extends Machine<infer S, infer A> ? (props: MountContent<S, A>) => VNode : never;
+export type MountOf<T> = [MachineOf<T>] extends [never]
+  ? never
+  : MachineOf<T> extends Machine<infer S, infer A>
+    ? (props: MountContent<S, A>) => VNode
+    : never;
 
-export type WhenOf<T> =
-  MachineOf<T> extends Machine<infer S, infer A>
+export type WhenOf<T> = [MachineOf<T>] extends [never]
+  ? never
+  : MachineOf<T> extends Machine<infer S, infer A>
     ? <St extends S["state"] & string>(
         props: { readonly state: St } & WhenContent<S, A, St>,
       ) => VNode
     : never;
 
-export type WhenAnyOf<T> =
-  MachineOf<T> extends Machine<infer S, infer A>
+export type WhenAnyOf<T> = [MachineOf<T>] extends [never]
+  ? never
+  : MachineOf<T> extends Machine<infer S, infer A>
     ? <St extends S["state"] & string>(
         props: { readonly states: readonly St[] } & WhenAnyContent<S, A, St>,
       ) => VNode
     : never;
 
-export type SnapshotOf<T> =
-  MachineOf<T> extends Machine<infer S, infer A> ? SnapshotWithActions<S, A> : never;
+export type SnapshotOf<T> = [MachineOf<T>] extends [never]
+  ? never
+  : MachineOf<T> extends Machine<infer S, infer A>
+    ? SnapshotWithActions<S, A>
+    : never;
 
-export type RenderOf<T> = (props: SnapshotOf<T>) => VNode;
+export type RenderOf<T> = [SnapshotOf<T>] extends [never] ? never : (props: SnapshotOf<T>) => VNode;
