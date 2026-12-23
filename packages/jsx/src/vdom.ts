@@ -286,7 +286,10 @@ function removeProperty(el: HTMLElement, name: string, prev: unknown): void {
 }
 
 function setProperty(el: HTMLElement, name: string, next: unknown): void {
-  (el as unknown as Record<string, unknown>)[name] = next;
+  const record = el as unknown as Record<string, unknown>;
+  if (!Object.is(record[name], next)) {
+    record[name] = next;
+  }
   if (next === false || next === null || next === undefined) {
     el.removeAttribute(attributeName(name));
   } else if (next === true) {
@@ -518,10 +521,8 @@ function patchChildren(
     const nodes = nextChildren[index].nodes!;
     for (let nodeIndex = nodes.length - 1; nodeIndex >= 0; nodeIndex -= 1) {
       const node = nodes[nodeIndex];
-      if (cursor) {
+      if (node.parentNode !== parent || node.nextSibling !== cursor) {
         parent.insertBefore(node, cursor);
-      } else {
-        parent.appendChild(node);
       }
       cursor = node;
     }
