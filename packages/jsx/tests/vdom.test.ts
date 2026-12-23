@@ -397,6 +397,22 @@ describe("vdom", () => {
     expect(list.children[1].getAttribute("data-key")).toBe("d");
   });
 
+  it("keeps focus when patching children that stay in place", () => {
+    const prev = h("div", null, h("textarea", { value: "a" }), h("p", null, "past: 0"));
+    const container = mountIn(prev);
+    const textarea = container.querySelector("textarea")!;
+    textarea.focus();
+    textarea.value = "ab";
+    textarea.setSelectionRange(1, 1);
+
+    const next = h("div", null, h("textarea", { value: "ab" }), h("p", null, "past: 1"));
+    patch(prev, next, container);
+
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(1);
+    expect(container.querySelector("p")!.textContent).toBe("past: 1");
+  });
+
   it("handles duplicate keys, type changes and unkeyed children", () => {
     const prev = h("div", null, h("span", { key: "x" }, "x"), h("p", null, "p"));
     const container = mountIn(prev);
