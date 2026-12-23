@@ -16,20 +16,17 @@ const documentDefinition = defineMachine<{ note: { text: string } }, NoteExtra>(
   },
 });
 
-const viewDefinition = defineMachine<{
-  editing: Record<string, never>;
-  preview: Record<string, never>;
-}>()({
-  initial: { state: "editing", value: {} },
+const viewDefinition = defineMachine<{ editing: void; preview: void }>()({
+  initial: { state: "editing" },
   states: {
     editing: {
       transitions: {
-        showPreview: () => ({ state: "preview", value: {} }),
+        showPreview: () => ({ state: "preview" }),
       },
     },
     preview: {
       transitions: {
-        edit: () => ({ state: "editing", value: {} }),
+        edit: () => ({ state: "editing" }),
       },
     },
   },
