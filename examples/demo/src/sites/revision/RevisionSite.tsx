@@ -2,95 +2,99 @@ import { defineMachine } from "nase";
 import { defineRevisionMachineFrom } from "@nase/revision";
 import { createMount, h, type SnapshotOf, type VNode } from "@nase/jsx";
 
-type NoteValues = {
-  editing: { text: string };
-  preview: { text: string };
-};
+type NoteExtra = { readonly typedCount: number };
 
-type NoteExtra = { readonly saveCount: number };
-
-const noteDefinition = defineMachine<NoteValues, NoteExtra>()({
-  initial: { state: "editing", value: { text: "" }, saveCount: 0 },
+const documentDefinition = defineMachine<{ note: { text: string } }, NoteExtra>()({
+  initial: { state: "note", value: { text: "" }, typedCount: 0 },
   states: {
-    editing: {
+    note: {
       transitions: {
-        input: (curr, text: string) => ({ ...curr, value: { text } }),
-        showPreview: (curr) => ({ ...curr, state: "preview" }),
-        save: (curr) => ({ ...curr, saveCount: curr.saveCount + 1 }),
-      },
-    },
-    preview: {
-      transitions: {
-        edit: (curr) => ({ ...curr, state: "editing" }),
-        save: (curr) => ({ ...curr, saveCount: curr.saveCount + 1 }),
+        type: (curr, text: string) => ({ ...curr, value: { text } }),
+        input: (curr) => ({ ...curr, typedCount: curr.typedCount + 1 }),
       },
     },
   },
 });
 
-const revisionDefinition = defineRevisionMachineFrom(noteDefinition, { limit: 20 });
+const viewDefinition = defineMachine<{
+  editing: Record<string, never>;
+  preview: Record<string, never>;
+}>()({
+  initial: { state: "editing", value: {} },
+  states: {
+    editing: {
+      transitions: {
+        showPreview: () => ({ state: "preview", value: {} }),
+      },
+    },
+    preview: {
+      transitions: {
+        edit: () => ({ state: "editing", value: {} }),
+      },
+    },
+  },
+});
 
-function NotePanel(props: SnapshotOf<typeof revisionDefinition>): VNode {
+const revisionDefinition = defineRevisionMachineFrom(documentDefinition, { limit: 20 });
+
+function NotePanel(
+  view: SnapshotOf<typeof viewDefinition>,
+  doc: SnapshotOf<typeof revisionDefinition>,
+): VNode {
   return (
     <section class="panel" data-panel="revision">
       <h2>Note editor</h2>
-      <p data-revision-state>{`state: ${props.state}`}</p>
-      {props.state === "editing" ? (
+      <p data-revision-state>{`view: ${view.state}`}</p>
+      {view.state === "editing" ? (
         <div class="wizard-step">
           <label>
             Text
             <textarea
               rows={4}
-              value={props.value.text}
+              value={doc.value.text}
               placeholder="Type something, then undo it"
-              onInput={(event) => props.actions.input(event.currentTarget.value)}
+              onInput={(event) => {
+                doc.actions.type(event.currentTarget.value);
+                doc.actions.input();
+              }}
             />
           </label>
           <div class="controls">
-            <button type="button" onClick={() => props.actions.showPreview()}>
+            <button type="button" onClick={() => view.actions.showPreview()}>
               Preview
             </button>
           </div>
         </div>
       ) : (
         <div class="wizard-step">
-          <p data-revision-preview>{props.value.text || "(empty)"}</p>
+          <p data-revision-preview>{doc.value.text || "(empty)"}</p>
           <div class="controls">
-            <button type="button" onClick={() => props.actions.edit()}>
+            <button type="button" onClick={() => view.actions.edit()}>
               Edit
             </button>
           </div>
         </div>
       )}
       <div class="controls">
-        <button
-          type="button"
-          disabled={props.past.length === 0}
-          onClick={() => props.actions.undo()}
-        >
+        <button type="button" disabled={doc.past.length === 0} onClick={() => doc.actions.undo()}>
           Undo
         </button>
-        <button
-          type="button"
-          disabled={props.future.length === 0}
-          onClick={() => props.actions.redo()}
-        >
+        <button type="button" disabled={doc.future.length === 0} onClick={() => doc.actions.redo()}>
           Redo
-        </button>
-        <button type="button" onClick={() => props.actions.save()}>
-          Save
         </button>
       </div>
       <p data-revision-history>
-        {`past: ${props.past.length} / future: ${props.future.length} / saves: ${props.saveCount}`}
+        {`past: ${doc.past.length} / future: ${doc.future.length} / typed: ${doc.typedCount}`}
       </p>
     </section>
   );
 }
 
 export function revisionSite(): () => VNode {
-  const noteMachine = revisionDefinition.spawn();
-  const NoteMount = createMount(noteMachine);
+  const documentMachine = revisionDefinition.spawn();
+  const viewMachine = viewDefinition.spawn();
+  const DocumentMount = createMount(documentMachine);
+  const ViewMount = createMount(viewMachine);
 
   return () => (
     <section class="site" data-site="revision">
@@ -98,15 +102,15 @@ export function revisionSite(): () => VNode {
         <p class="eyebrow">Site: revision</p>
         <h1>Undo/redo as a machine wrapper</h1>
         <p class="lede">
-          The note editor is a plain two-state machine. defineRevisionMachineFrom wraps it and adds
-          undo/redo to every state, with the history visible as past/future on the snapshot. Undo
-          crosses state boundaries, so undoing from preview lands back in editing. The save count
-          lives in Extra, outside the timeline: saving creates no history entry, and undo never
-          rewinds it. Typing pushes one history entry per keystroke, because revision does not
-          coalesce.
+          The document and the view mode are orthogonal, so they are separate machines:
+          defineRevisionMachineFrom wraps only the document, and editing/preview lives in its own
+          machine. Undo rewinds the text and never touches the mode. Each keystroke dispatches two
+          actions: type changes the value and pushes a history entry, while input only increments
+          typedCount in Extra, outside the timeline, so it creates no history and undo never rewinds
+          it. Typing pushes one history entry per keystroke, because revision does not coalesce.
         </p>
         <div class="panel-grid">
-          <NoteMount render={NotePanel} />
+          <ViewMount render={(view) => <DocumentMount render={(doc) => NotePanel(view, doc)} />} />
         </div>
       </div>
     </section>
