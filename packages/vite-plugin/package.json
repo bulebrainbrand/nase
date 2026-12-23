@@ -1,0 +1,35 @@
+{
+  "name": "@nase/vite-plugin",
+  "version": "0.1.0",
+  "description": "Vite plugins for nase",
+  "license": "MIT",
+  "author": "",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "main": "./src/production-strict.ts",
+  "types": "./src/production-strict.ts",
+  "exports": {
+    "./production-strict": {
+      "import": "./src/production-strict.ts",
+      "types": "./src/production-strict.ts"
+    }
+  },
+  "publishConfig": {
+    "main": "./dist/production-strict.js",
+    "types": "./dist/production-strict.d.ts",
+    "exports": {
+      "./production-strict": {
+        "import": "./dist/production-strict.js",
+        "types": "./dist/production-strict.d.ts"
+      }
+    }
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
+  },
+  "peerDependencies": {
+    "vite": ">=6.0.0"
+  }
+}

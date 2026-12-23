@@ -188,7 +188,8 @@ import { defineMachine } from "nase";
 - `package.json` の `exports` で、`development` 条件が有効なときは開発入口（`index.dev`）、それ以外は通常入口（`index`）に解決される。Vite は dev サーバーで `development`、build で `production` 条件を有効にするため、利用側の設定なしに切り替わる。Node 単体では `node --conditions=development` で開発入口になる。条件が不明な環境では通常入口に落ちる。
 - 型は両入口で共通の宣言を指すため、型の見え方は変わらない。
 - 開発入口は strict モードで動く。現在の state と異なる state の action を呼ぶと、action 名・現在の state・期待する state を含むエラーで throw する（例: `action "save" called in state "saved", expected "editing"`）。通常入口（production）では従来通り黙って無視する。wrong-state 呼び出しは競合（連打、非同期完了の遅延など）でも起こり得るため、本番で落とさず開発時にだけバグとして表面化させる。state の不変条件 assert（2.2節参照）の検査もこの strict モードでのみ行い、通常入口では assert を呼ばない。assert違反は遷移を書いた側のバグであり、wrong-state呼び出しと同じく本番で落とさず開発時にだけ表面化させる。
-- 本番でも開発入口と同じ厳しさで動かしたい場合は、`nase/dev` と明示的に import する逃げ道を用意する。ただし `nase` と `nase/dev` が両方バンドルに入ると core が2コピーになるため、全体を厳しくしたい場合はバンドラ側で `nase` への import を `nase/dev` へ差し替える（alias 等）のが望ましい。
+- 本番でも開発入口と同じ厳しさで動かしたい場合は、`nase/dev` と明示的に import する逃げ道を用意する。ただし明示 import が効くのはその import 自体だけで、`@nase/revision` や `@nase/adapter-hono` のように内部で `nase` から machine を作るパッケージには伝播しない。strict かどうかを決めるのは core の `defineMachine` だけであり、`development` 条件は依存グラフ全体に効くため、通常の開発（Vite dev サーバー）では全パッケージが開発入口に解決されて strict になり、本番ビルドでは全パッケージが通常入口になる。このため各パッケージに開発入口を用意する必要はない。
+- 条件に依らず全体を strict にしたい場合は、`@nase/vite-plugin/production-strict` を使う。これは `nase` への import を `nase/dev` へ差し替える alias を設定するだけの Vite プラグインで、アプリ側の import と各パッケージ内部の import の両方に効く。dev サーバーの依存 prebundle 内でも alias が効くことを確認済みのため、serve / build の両方で有効にする（通常の開発では `development` 条件で既に strict なので実質 no-op）。SSR ビルドでは依存が external 化されて内部 import が alias を通らないため、プラグインは `ssr.noExternal` で `nase` と `@nase/*` をバンドル対象にもする。Vite 以外では各バンドラの alias 設定で同じ差し替えを行う。プラグイン有効時は alias が `nase` を `nase/dev` に寄せるため、明示 import と併用しても core は1コピーに収まる。2コピーになるのはプラグインなしで `nase` と `nase/dev` の両方を import した場合である。
 
 ---
 
