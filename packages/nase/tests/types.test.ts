@@ -209,16 +209,37 @@ describe("types", () => {
         loaded: { transitions: {} },
       },
     }).spawn();
-    const combined = combine(first, second);
+    const combined = combine({ first, second });
     const snapshot = combined.getSnapshot();
 
-    expectTypeOf(snapshot).toEqualTypeOf<
-      | { readonly state: readonly ["empty", "waiting"]; readonly value: readonly [null, null] }
-      | { readonly state: readonly ["empty", "loaded"]; readonly value: readonly [null, string] }
-      | { readonly state: readonly ["full", "waiting"]; readonly value: readonly [number, null] }
-      | { readonly state: readonly ["full", "loaded"]; readonly value: readonly [number, string] }
-    >();
-    expectTypeOf(combined.actions).toEqualTypeOf<NoActions>();
+    expectTypeOf(snapshot.state).toEqualTypeOf<{
+      readonly first: "empty" | "full";
+      readonly second: "waiting" | "loaded";
+    }>();
+    expectTypeOf(snapshot.value).toEqualTypeOf<{
+      readonly first: null | number;
+      readonly second: null | string;
+    }>();
+    if (snapshot.first.state === "empty") {
+      expectTypeOf(snapshot.first.value).toEqualTypeOf<null>();
+      expectTypeOf(snapshot.first.actions.fill).toEqualTypeOf<() => void>();
+    }
+    if (snapshot.second.state === "waiting") {
+      expectTypeOf(snapshot.second.actions.load).toEqualTypeOf<() => void>();
+    }
+    expectTypeOf(combined.actions.first.empty.fill).toEqualTypeOf<() => void>();
+    expectTypeOf(combined.actions.second.waiting.load).toEqualTypeOf<() => void>();
+    combined.attach((initial) => {
+      expectTypeOf(initial.actions.first).toEqualTypeOf<{ fill: () => void } | NoActions>();
+      return () => {};
+    });
+
+    // @ts-expect-error state is reserved for the combined state record
+    combine({ state: first });
+    // @ts-expect-error value is reserved for the combined value record
+    combine({ value: first });
+    // @ts-expect-error actions is reserved for the combined actions record
+    combine({ actions: first });
   });
   it("keeps snapshot extra fields in snapshots, users, and state scopes", () => {
     type Values = { editing: { text: string }; saved: { text: string } };
@@ -273,8 +294,10 @@ describe("types", () => {
       }),
     );
 
-    const combined = combine(machine, machine);
-    expectTypeOf(combined.getSnapshot().state[0]).toEqualTypeOf<"editing" | "saved">();
+    const combined = combine({ machine, again: machine });
+    expectTypeOf(combined.getSnapshot().state.machine).toEqualTypeOf<"editing" | "saved">();
+    expectTypeOf(combined.getSnapshot().machine.past).toEqualTypeOf<readonly string[]>();
+    expectTypeOf(combined.getSnapshot().machine.revision).toEqualTypeOf<number>();
 
     // @ts-expect-error spawn initial must carry the extra fields
     definition.spawn({ state: "saved", value: { text: "hi" } });

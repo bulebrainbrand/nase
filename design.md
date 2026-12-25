@@ -198,20 +198,20 @@ import { defineMachine } from "nase";
 ### 3.1 ブリッジUser（イベント連携）
 Machine Aの遷移に応じてMachine Bを動かしたい場合は、Machine Aに繋ぐ `User` のクロージャ内でMachine Bの `actions` を呼ぶ。コア機能への追加実装は不要。
 
-### 3.2 `combine`（状態の合流）
-複数のMachineの `(state, value)` を1つのUIやロジックで同時に受け取りたい場合に使用する読み取り専用の合成Machine。
+### 3.2 `combine`（並行合成）
+複数のMachineを直交したまま1つのMachineとして扱う並行合成（parallel composition）。合成Machineのstateは各Machineのstateの直積で、遷移は各Machineが独立に起こす。合成側に遷移規則はない。
 
 ```ts
-function combine<
-  M1 extends Machine<any, any>,
-  M2 extends Machine<any, any>
->(m1: M1, m2: M2): Machine<
-  CombinedSnapshot<SnapshotOf<M1>, SnapshotOf<M2>>,
-  NoActions // 読み取り専用のためactionsは空
->
+const app = combine({ doc: docMachine, view: viewMachine });
+// snapshot.doc は docMachine の snapshot（Extra含む）＋現在のactions
+// snapshot.doc.past.length / snapshot.doc.actions.undo のように書ける
+// snapshot.state は { doc, view }、snapshot.value も同様のレコード
+// app.actions.doc は docMachine の state別actions
 ```
-- 内部で `m1` と `m2` に軽量な `User` を `attach` し、いずれかが更新されたら自身の `listeners` に `[s1, s2]`, `[v1, v2]` を通知する。
-- 親の `combine` に誰も `attach` されていない間はソースMachineへの購読を持たない（または `signal` で確実に解放する）こと。
+- キーは任意個数。空の `combine({})` は単位元として動く。`state` / `value` / `actions` は合成snapshotの予約キーで、型で弾く。
+- 内部で各ソースに軽量な `User` を `attach` し、いずれかが更新されたらmicrotaskでバッチして自身の `listeners` へ1回だけ通知する。Extraだけの変更でも通知する。
+- 誰も `attach` されていない間はソースMachineへの購読を持たず、最後のdetachで解放する。
+- 合成Machine同士も合成できる（結合的）。
 
 ### 3.3 `<Mount>`（UIツリー内への別Machineの埋め込み）
 ページ全体を描画する `articleMachine` と直交するグローバル状態（例：`langMachine` の `'js' | 'ts'` 切替）を、バケツリレーなしでJSX内の任意の位置に差し込む仕組み。

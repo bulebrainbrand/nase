@@ -88,7 +88,17 @@ export type ActionsByState<
     : ActionsFrom<T[S]["transitions"]>;
 };
 
-export type ActionsFor<S extends SnapshotLike, A> = S["state"] extends keyof A ? A[S["state"]] : A;
+export type ActionsFor<S extends SnapshotLike, A> = S["state"] extends keyof A
+  ? A[S["state"]]
+  : S["state"] extends Record<string, unknown>
+    ? {
+        [K in keyof A]: K extends keyof S["state"]
+          ? S["state"][K] extends keyof A[K]
+            ? A[K][S["state"][K]]
+            : A[K]
+          : A[K];
+      }
+    : A;
 
 export type SnapshotWithActions<S extends SnapshotLike, A> = S extends SnapshotLike
   ? S & { readonly actions: ActionsFor<S, A> }

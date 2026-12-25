@@ -119,7 +119,7 @@ export function whenAny<
         {
           ...snapshot,
           actions,
-        } as ScopeAt<SnapshotType, A, S>,
+        } as unknown as ScopeAt<SnapshotType, A, S>,
         controller.signal,
       );
     };
