@@ -230,16 +230,10 @@ describe("combine", () => {
     const updates = vi.fn();
     const addExternalListener = vi.spyOn(external.signal, "addEventListener");
     const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
-    let addInternalListener: ReturnType<typeof vi.spyOn>;
-
-    const detach = combined.attach((_initial, signal) => {
-      addInternalListener = vi.spyOn(signal, "addEventListener");
-      return updates;
-    }, external.signal);
+    const detach = combined.attach(() => updates, external.signal);
     updates.mockClear();
 
     expect(addExternalListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
-    expect(addInternalListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
 
     external.abort();
 
@@ -514,15 +508,18 @@ describe("combine", () => {
     detach();
   });
 
-  it("suppresses duplicate combined-shaped source snapshots", async () => {
+  it("treats a combined-shaped custom source as an ordinary source", async () => {
     type FakeSnapshot = {
       state: { x: string };
       value: { x: number };
+      revision: number;
       x: { state: string; value: number; actions: NoActions };
     };
+    let revision = 1;
     const read = (): FakeSnapshot => ({
       state: { x: "a" },
       value: { x: 1 },
+      revision,
       x: { state: "a", value: 1, actions: {} },
     });
     const listeners = new Set<(snapshot: FakeSnapshot & { actions: NoActions }) => void>();
@@ -545,12 +542,216 @@ describe("combine", () => {
     const detach = combined.attach(() => updates);
     updates.mockClear();
 
+    revision = 2;
     for (const listener of Array.from(listeners)) {
       listener({ ...read(), actions: {} });
     }
     await flush();
 
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(updates.mock.lastCall![0].inner.revision).toBe(2);
+    detach();
+  });
+
+  it("does not throw for an object-valued state and keeps flat actions", async () => {
+    type FakeSnapshot = { state: { phase: string }; value: number };
+    const increment = vi.fn();
+    let current: FakeSnapshot = { state: { phase: "ready" }, value: 1 };
+    const listeners = new Set<
+      (snapshot: FakeSnapshot & { actions: { increment: () => void } }) => void
+    >();
+    const machine: Machine<FakeSnapshot, { increment: () => void }> = {
+      actions: { increment },
+      getSnapshot: () => current,
+      attach: (user, signal) => {
+        const update = user({ ...current, actions: { increment } }, new AbortController().signal);
+        update({ ...current, actions: { increment } });
+        listeners.add(update);
+        const detach = () => listeners.delete(update);
+        signal?.addEventListener("abort", detach, { once: true });
+        return () => {
+          detach();
+        };
+      },
+    };
+    const combined = combine({ fake: machine });
+
+    expect(combined.getSnapshot().fake.state).toEqual({ phase: "ready" });
+    combined.getSnapshot().fake.actions.increment();
+    expect(increment).toHaveBeenCalledTimes(1);
+
+    const updates = vi.fn();
+    const detach = combined.attach(() => updates);
+    updates.mockClear();
+    current = { state: { phase: "done" }, value: 2 };
+    for (const listener of Array.from(listeners)) {
+      listener({ ...current, actions: { increment } });
+    }
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+  });
+
+  it("keeps flat actions for a string state without an action map", () => {
+    type FakeSnapshot = { state: "ready"; value: number };
+    const increment = vi.fn();
+    const machine: Machine<FakeSnapshot, { increment: () => void }> = {
+      actions: { increment },
+      getSnapshot: () => ({ state: "ready", value: 1 }),
+      attach: () => () => {},
+    };
+    const combined = combine({ fake: machine });
+
+    combined.getSnapshot().fake.actions.increment();
+    expect(increment).toHaveBeenCalledTimes(1);
+  });
+
+  it("notifies when a source replaces an undefined-valued key", async () => {
+    type FakeSnapshot = { state: string; value: number; x?: undefined; y?: undefined };
+    let current: FakeSnapshot = { state: "a", value: 1, x: undefined };
+    const listeners = new Set<(snapshot: FakeSnapshot & { actions: NoActions }) => void>();
+    const machine: Machine<FakeSnapshot, NoActions> = {
+      actions: {},
+      getSnapshot: () => current,
+      attach: (user, signal) => {
+        const update = user({ ...current, actions: {} }, new AbortController().signal);
+        update({ ...current, actions: {} });
+        listeners.add(update);
+        const detach = () => listeners.delete(update);
+        signal?.addEventListener("abort", detach, { once: true });
+        return () => {
+          detach();
+        };
+      },
+    };
+    const combined = combine({ fake: machine });
+    const updates = vi.fn();
+    const detach = combined.attach(() => updates);
+    updates.mockClear();
+
+    current = { state: "a", value: 1, y: undefined };
+    for (const listener of Array.from(listeners)) {
+      listener({ ...current, actions: {} });
+    }
+    await flush();
+
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(Object.hasOwn(updates.mock.lastCall![0].fake, "y")).toBe(true);
+    detach();
+  });
+
+  it("releases sources when aborted inside the initial callback", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const external = new AbortController();
+    const updates = vi.fn();
+
+    const detach = combined.attach(() => {
+      external.abort();
+      return updates;
+    }, external.signal);
+
+    expect(first.listenerCount()).toBe(0);
+    first.emit("b", 2);
+    await flush();
     expect(updates).not.toHaveBeenCalled();
+    detach();
+  });
+
+  it("releases sources when aborted inside the first update", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const external = new AbortController();
+    let calls = 0;
+
+    const detach = combined.attach(
+      () => () => {
+        calls++;
+        external.abort();
+      },
+      external.signal,
+    );
+
+    expect(calls).toBe(1);
+    expect(first.listenerCount()).toBe(0);
+    first.emit("b", 2);
+    await flush();
+    expect(calls).toBe(1);
+    detach();
+  });
+
+  it("unwinds subscriptions when a source attach throws", () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const broken: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: () => {
+        throw new Error("attach failed");
+      },
+    };
+    const combined = combine({ first: first.machine, broken });
+
+    expect(() => combined.attach(() => () => {})).toThrow("attach failed");
+    expect(first.listenerCount()).toBe(0);
+  });
+
+  it("releases sources when aborted during subscription", () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const external = new AbortController();
+    const aborting: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: () => {
+        external.abort();
+        return () => {};
+      },
+    };
+    const combined = combine({ first: first.machine, aborting });
+    const updates = vi.fn();
+
+    const detach = combined.attach(() => updates, external.signal);
+
+    expect(updates).not.toHaveBeenCalled();
+    expect(first.listenerCount()).toBe(0);
+    detach();
+  });
+
+  it("suppresses outer updates when only a sibling re-emits the same snapshot", async () => {
+    const first = firstDefinition.spawn();
+    const second = createSource<"x" | "y", string>({ state: "x", value: "one" });
+    const outer = combine({ inner: combine({ first }), second: second.machine });
+    const updates = vi.fn();
+    const detach = outer.attach(() => updates);
+    updates.mockClear();
+
+    second.emit("x", "one");
+    await flush();
+
+    expect(updates).not.toHaveBeenCalled();
+
+    second.emit("y", "one");
+    await flush();
+
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+  });
+
+  it("notifies outer when one nested child changes in the same batch as a duplicate", async () => {
+    const first = firstDefinition.spawn();
+    const second = secondDefinition.spawn();
+    const trigger = createSource<"x" | "y", string>({ state: "x", value: "one" });
+    const outer = combine({ inner: combine({ first, second }), trigger: trigger.machine });
+    const updates = vi.fn();
+    const detach = outer.attach(() => updates);
+    updates.mockClear();
+
+    first.actions.a.next();
+    trigger.emit("x", "one");
+    await flush();
+    await flush();
+
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(updates.mock.lastCall![0].inner.first.state).toBe("b");
     detach();
   });
 });

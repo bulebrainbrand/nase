@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import { combine } from "../src/combine";
-import { defineMachine, type NoActions, type Snapshot } from "../src/index";
+import { defineMachine, type Machine, type NoActions, type Snapshot } from "../src/index";
 import { when, whenAny } from "../src/when";
 
 describe("types", () => {
@@ -309,5 +309,39 @@ describe("types", () => {
       revision: 1,
       past: [""],
     });
+  });
+
+  it("resolves nested combined actions and keeps ordinary object-state actions", () => {
+    type Values = { a: number; b: number };
+    const definition = defineMachine<Values>()({
+      initial: { state: "a", value: 1 },
+      states: {
+        a: { transitions: { next: (): Snapshot<Values> => ({ state: "b", value: 2 }) } },
+        b: { transitions: { next: (): Snapshot<Values> => ({ state: "a", value: 1 }) } },
+      },
+    });
+    const outer = combine({ inner: combine({ first: definition.spawn() }) });
+    outer.attach((initial) => {
+      expectTypeOf(initial.actions.inner.first).toEqualTypeOf<{ next: () => void }>();
+      return () => {};
+    });
+    expectTypeOf(outer.actions.inner.first.a.next).toEqualTypeOf<() => void>();
+
+    const ordinary: Machine<{ state: { mode: "a" }; value: number }, { mode: { a: () => void } }> =
+      {
+        actions: { mode: { a: () => {} } },
+        getSnapshot: () => ({ state: { mode: "a" }, value: 1 }),
+        attach: () => () => {},
+      };
+    ordinary.attach((initial) => {
+      expectTypeOf(initial.actions.mode.a).toEqualTypeOf<() => void>();
+      return () => {};
+    });
+
+    const sym = Symbol("sym");
+    const withSymbol = combine({ [sym]: definition.spawn(), plain: definition.spawn() });
+    expectTypeOf<keyof ReturnType<typeof withSymbol.getSnapshot>>().toEqualTypeOf<
+      "state" | "value" | "plain"
+    >();
   });
 });
