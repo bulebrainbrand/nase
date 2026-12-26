@@ -33,15 +33,24 @@ type Listener<SnapshotType> = {
 
 type PresentedRecord = Record<string, unknown>;
 
+type Presented = PresentedRecord & {
+  readonly state: PresentedRecord;
+  readonly value: PresentedRecord;
+};
+
 type CombinedEntries = readonly (readonly [string, AnyMachine])[];
 
 const combinedEntries = new WeakMap<AnyMachine, CombinedEntries>();
+
+function recordAt(record: PresentedRecord, key: string): PresentedRecord {
+  return record[key] as PresentedRecord;
+}
 
 function samePresented(machine: AnyMachine, a: PresentedRecord, b: PresentedRecord): boolean {
   const entries = combinedEntries.get(machine);
   if (entries) {
     return entries.every(([key, child]) =>
-      samePresented(child, a[key] as PresentedRecord, b[key] as PresentedRecord),
+      samePresented(child, recordAt(a, key), recordAt(b, key)),
     );
   }
   const aKeys = Object.keys(a).filter((key) => key !== "actions");
@@ -55,11 +64,9 @@ function samePresented(machine: AnyMachine, a: PresentedRecord, b: PresentedReco
 function currentActionsOf(machine: AnyMachine, snapshot: PresentedRecord): unknown {
   const entries = combinedEntries.get(machine);
   if (entries) {
-    return Object.fromEntries(
-      entries.map(([key]) => [key, (snapshot[key] as PresentedRecord).actions]),
-    );
+    return Object.fromEntries(entries.map(([key]) => [key, recordAt(snapshot, key).actions]));
   }
-  const actions = machine.actions as Record<PropertyKey, unknown>;
+  const actions: Record<PropertyKey, unknown> = machine.actions;
   const state = snapshot.state;
   return (typeof state === "string" || typeof state === "number" || typeof state === "symbol") &&
     actions !== null &&
@@ -78,28 +85,29 @@ export function combine<const M extends Record<string, AnyMachine>>(
   const actions = Object.fromEntries(
     entries.map(([key, machine]) => [key, machine.actions]),
   ) as Actions;
-  const listeners = new Set<Listener<Combined>>();
+  const listeners = new Set<Listener<Presented>>();
   let sources: AbortController | null = null;
   let flushScheduled = false;
 
-  const read = (): Combined => {
-    const presented: [string, Record<string, unknown>][] = entries.map(([key, machine]) => {
-      const snapshot = machine.getSnapshot() as Record<string, unknown>;
-      return [key, { ...snapshot, actions: currentActionsOf(machine, snapshot) }] as const;
-    });
+  const read = (): Presented => {
+    const presented: [string, PresentedRecord][] = entries.map(
+      ([key, machine]): [string, PresentedRecord] => {
+        const snapshot: PresentedRecord = machine.getSnapshot();
+        return [key, { ...snapshot, actions: currentActionsOf(machine, snapshot) }];
+      },
+    );
     return {
       ...Object.fromEntries(presented),
       state: Object.fromEntries(presented.map(([key, snapshot]) => [key, snapshot.state])),
       value: Object.fromEntries(presented.map(([key, snapshot]) => [key, snapshot.value])),
-    } as unknown as Combined;
+    };
   };
 
-  const present = (snapshot: Combined): SnapshotWithActions<Combined, Actions> => {
-    const record = snapshot as unknown as Record<string, Record<string, unknown>>;
+  const present = (snapshot: Presented): SnapshotWithActions<Combined, Actions> => {
     return {
       ...snapshot,
-      actions: Object.fromEntries(entries.map(([key]) => [key, record[key].actions])),
-    } as unknown as SnapshotWithActions<Combined, Actions>;
+      actions: Object.fromEntries(entries.map(([key]) => [key, recordAt(snapshot, key).actions])),
+    } as SnapshotWithActions<Combined, Actions>;
   };
 
   const notify = () => {
@@ -113,11 +121,7 @@ export function combine<const M extends Record<string, AnyMachine>>(
         const snapshot = read();
         if (
           entries.every(([key, machine]) =>
-            samePresented(
-              machine,
-              (listener.snapshot as unknown as PresentedRecord)[key] as PresentedRecord,
-              (snapshot as unknown as PresentedRecord)[key] as PresentedRecord,
-            ),
+            samePresented(machine, recordAt(listener.snapshot, key), recordAt(snapshot, key)),
           )
         ) {
           continue;
@@ -155,9 +159,9 @@ export function combine<const M extends Record<string, AnyMachine>>(
     const controller = new AbortController();
     const handleExternalAbort = () => controller.abort();
     externalSignal?.addEventListener("abort", handleExternalAbort, { once: true });
-    let listener: Listener<Combined> | null = null;
+    let listener: Listener<Presented> | null = null;
     const release = () => {
-      listeners.delete(listener as Listener<Combined>);
+      listeners.delete(listener as Listener<Presented>);
       externalSignal?.removeEventListener("abort", handleExternalAbort);
       if (listeners.size === 0 && sources) {
         unsubscribe();
@@ -191,7 +195,11 @@ export function combine<const M extends Record<string, AnyMachine>>(
     return () => controller.abort();
   };
 
-  const machine: Machine<Combined, Actions> = { actions, getSnapshot: read, attach };
+  const machine: Machine<Combined, Actions> = {
+    actions,
+    getSnapshot: () => read() as Combined,
+    attach,
+  };
   combinedEntries.set(machine, entries);
   return machine;
 }

@@ -25,9 +25,10 @@ type AnyStateHandler<SnapshotType extends SnapshotLike, A, S extends SnapshotTyp
 type ActionMap = Record<string, (...args: any[]) => void>;
 
 function guardActions<A extends unknown>(actions: A, signal: AbortSignal): A {
-  const guarded = Object.create(null);
-  for (const key of Object.keys(actions as object)) {
-    const action = (actions as ActionMap)[key];
+  const actionMap = actions as ActionMap;
+  const guarded: ActionMap = Object.create(null);
+  for (const key of Object.keys(actionMap)) {
+    const action = actionMap[key];
     guarded[key] = (...args: any[]) => {
       if (!signal.aborted) {
         action(...args);
@@ -35,6 +36,15 @@ function guardActions<A extends unknown>(actions: A, signal: AbortSignal): A {
     };
   }
   return guarded as A;
+}
+
+function scopeAt<SnapshotType extends SnapshotLike, A, S extends SnapshotType["state"]>(
+  snapshot: SnapshotWithActions<SnapshotType, A>,
+  states: readonly S[],
+): ScopeAt<SnapshotType, A, S> | null {
+  return states.some((state) => state === snapshot.state)
+    ? (snapshot as unknown as ScopeAt<SnapshotType, A, S>)
+    : null;
 }
 
 export function when<SnapshotType extends SnapshotLike, A, const S extends SnapshotType["state"]>(
@@ -56,23 +66,20 @@ export function when<SnapshotType extends SnapshotLike, A, const S extends Snaps
     signal.addEventListener("abort", stop, { once: true });
 
     return (snapshot) => {
-      if (snapshot.state !== state) {
+      const scoped = scopeAt(snapshot, [state]);
+      if (!scoped) {
         stop();
         return;
       }
-      if (runController && Object.is(runValue, snapshot.value)) {
+      if (runController && Object.is(runValue, scoped.value)) {
         return;
       }
       stop();
       const controller = new AbortController();
       runController = controller;
-      runValue = snapshot.value;
-      const actions = guardActions(snapshot.actions, controller.signal);
-      void handler(
-        snapshot.value,
-        actions as ScopeAt<SnapshotType, A, S>["actions"],
-        controller.signal,
-      );
+      runValue = scoped.value;
+      const actions = guardActions(scoped.actions, controller.signal);
+      void handler(scoped.value, actions, controller.signal);
     };
   };
 }
@@ -98,28 +105,25 @@ export function whenAny<
     signal.addEventListener("abort", stop, { once: true });
 
     return (snapshot) => {
-      if (!states.includes(snapshot.state as S)) {
+      const scoped = scopeAt(snapshot, states);
+      if (!scoped) {
         stop();
         return;
       }
-      if (
-        runController &&
-        Object.is(runState, snapshot.state) &&
-        Object.is(runValue, snapshot.value)
-      ) {
+      if (runController && Object.is(runState, scoped.state) && Object.is(runValue, scoped.value)) {
         return;
       }
       stop();
       const controller = new AbortController();
       runController = controller;
-      runState = snapshot.state;
-      runValue = snapshot.value;
-      const actions = guardActions(snapshot.actions, controller.signal);
+      runState = scoped.state;
+      runValue = scoped.value;
+      const actions = guardActions(scoped.actions, controller.signal);
       void handler(
         {
-          ...snapshot,
+          ...scoped,
           actions,
-        } as unknown as ScopeAt<SnapshotType, A, S>,
+        },
         controller.signal,
       );
     };
