@@ -1,4 +1,4 @@
-import { combine, defineMachine, when } from "nase";
+import { combine, defineMachine, when, type CombinedOf } from "nase";
 import {
   createMount,
   createWhen,
@@ -152,18 +152,17 @@ function FetchPanel(props: SnapshotOf<typeof fetchDefinition>): VNode {
   );
 }
 
-type StatusMachine = ReturnType<
-  typeof combine<ReturnType<typeof fetchDefinition.spawn>, ReturnType<typeof langDefinition.spawn>>
->;
+type StatusMachine = CombinedOf<{
+  fetch: ReturnType<typeof fetchDefinition.spawn>;
+  lang: ReturnType<typeof langDefinition.spawn>;
+}>;
 
 function StatusPanel(props: SnapshotOf<StatusMachine>): VNode {
-  const fetchValue = props.value[0];
-  const url =
-    props.state[0] === "pending" && fetchValue && "url" in fetchValue ? fetchValue.url : "none";
+  const url = props.fetch.state === "pending" ? props.fetch.value.url : "none";
   return (
     <section class="panel" data-panel="status">
       <h2>combine</h2>
-      <p data-status>{`fetch=${props.state[0]} lang=${props.state[1]}`}</p>
+      <p data-status>{`fetch=${props.fetch.state} lang=${props.lang.state}`}</p>
       <p data-status-url>{`url=${url}`}</p>
     </section>
   );
@@ -172,7 +171,7 @@ function StatusPanel(props: SnapshotOf<StatusMachine>): VNode {
 export function articleSite(signal: AbortSignal): () => VNode {
   const fetchMachine = fetchDefinition.spawn();
   const langMachine = langDefinition.spawn();
-  const statusMachine = combine(fetchMachine, langMachine);
+  const statusMachine = combine({ fetch: fetchMachine, lang: langMachine });
   const LangMount = createMount(langMachine);
   const FetchMount = createMount(fetchMachine);
   const FetchWhen = createWhen(fetchMachine);

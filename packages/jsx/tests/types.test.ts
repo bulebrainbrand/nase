@@ -75,7 +75,7 @@ describe("mount type utilities", () => {
 
   it("derives mount types from a machine", () => {
     const machine = definition.spawn();
-    const combined = combine(machine, definition.spawn());
+    const combined = combine({ machine, other: definition.spawn() });
     const BoundMount: MountOf<typeof machine> = createMount(machine);
     const CombinedMount: MountOf<typeof combined> = createMount(combined);
     const BoundWhen: WhenOf<typeof machine> = createWhen(machine);
@@ -103,7 +103,7 @@ describe("mount type utilities", () => {
 
   it("derives render snapshot types from a definition or machine", () => {
     const machine = definition.spawn();
-    const combined = combine(machine, definition.spawn());
+    const combined = combine({ machine, other: definition.spawn() });
 
     function Panel(props: SnapshotOf<typeof definition>): VNode {
       expectTypeOf(props.state).toEqualTypeOf<"idle" | "active">();
@@ -115,7 +115,13 @@ describe("mount type utilities", () => {
       return h("p", null, props.state);
     };
     const MachineRender: RenderOf<typeof machine> = (props) => h("p", null, props.state);
-    expectTypeOf<SnapshotOf<typeof combined>["state"][0]>().toEqualTypeOf<"idle" | "active">();
+    expectTypeOf<SnapshotOf<typeof combined>["state"]["machine"]>().toEqualTypeOf<
+      "idle" | "active"
+    >();
+    expectTypeOf<SnapshotOf<typeof combined>["machine"]["state"]>().toEqualTypeOf<
+      "idle" | "active"
+    >();
+    expectTypeOf<SnapshotOf<typeof combined>["other"]["value"]>().toEqualTypeOf<number>();
 
     const container = document.createElement("div");
     document.body.appendChild(container);
