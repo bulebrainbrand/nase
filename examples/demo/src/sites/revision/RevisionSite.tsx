@@ -1,4 +1,4 @@
-import { defineMachine } from "nase";
+import { combine, defineMachine, type CombinedOf } from "nase";
 import { defineRevisionMachineFrom } from "@nase/revision";
 import { createMount, h, type SnapshotOf, type VNode } from "@nase/jsx";
 
@@ -34,10 +34,12 @@ const viewDefinition = defineMachine<{ editing: void; preview: void }>()({
 
 const revisionDefinition = defineRevisionMachineFrom(documentDefinition, { limit: 20 });
 
-function NotePanel(
-  view: SnapshotOf<typeof viewDefinition>,
-  doc: SnapshotOf<typeof revisionDefinition>,
-): VNode {
+type NoteMachine = CombinedOf<{
+  doc: ReturnType<typeof revisionDefinition.spawn>;
+  view: ReturnType<typeof viewDefinition.spawn>;
+}>;
+
+function NotePanel({ doc, view }: SnapshotOf<NoteMachine>): VNode {
   return (
     <section class="panel" data-panel="revision">
       <h2>Note editor</h2>
@@ -88,10 +90,11 @@ function NotePanel(
 }
 
 export function revisionSite(): () => VNode {
-  const documentMachine = revisionDefinition.spawn();
-  const viewMachine = viewDefinition.spawn();
-  const DocumentMount = createMount(documentMachine);
-  const ViewMount = createMount(viewMachine);
+  const noteMachine = combine({
+    doc: revisionDefinition.spawn(),
+    view: viewDefinition.spawn(),
+  });
+  const NoteMount = createMount(noteMachine);
 
   return () => (
     <section class="site" data-site="revision">
@@ -101,13 +104,15 @@ export function revisionSite(): () => VNode {
         <p class="lede">
           The document and the view mode are orthogonal, so they are separate machines:
           defineRevisionMachineFrom wraps only the document, and editing/preview lives in its own
-          machine. Undo rewinds the text and never touches the mode. Each keystroke dispatches two
-          actions: type changes the value and pushes a history entry, while input only increments
-          typedCount in Extra, outside the timeline, so it creates no history and undo never rewinds
-          it. Typing pushes one history entry per keystroke, because revision does not coalesce.
+          machine. combine puts them side by side as a parallel composition, so one Mount renders
+          both snapshots without merging their states. Undo rewinds the text and never touches the
+          mode. Each keystroke dispatches two actions: type changes the value and pushes a history
+          entry, while input only increments typedCount in Extra, outside the timeline, so it
+          creates no history and undo never rewinds it. Typing pushes one history entry per
+          keystroke, because revision does not coalesce.
         </p>
         <div class="panel-grid">
-          <ViewMount render={(view) => <DocumentMount render={(doc) => NotePanel(view, doc)} />} />
+          <NoteMount render={NotePanel} />
         </div>
       </div>
     </section>
