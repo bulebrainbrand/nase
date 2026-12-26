@@ -606,6 +606,108 @@ describe("combine", () => {
     expect(increment).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["toString", "constructor"] as const)(
+    "keeps flat actions when the state is the prototype key %s",
+    (state) => {
+      type FakeSnapshot = { state: typeof state; value: number };
+      const increment = vi.fn();
+      const machine: Machine<FakeSnapshot, { increment: () => void }> = {
+        actions: { increment },
+        getSnapshot: () => ({ state, value: 1 }),
+        attach: () => () => {},
+      };
+      const combined = combine({ fake: machine });
+
+      expect(combined.getSnapshot().fake.actions).toEqual({ increment });
+      combined.getSnapshot().fake.actions.increment();
+      expect(increment).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not collide with an [object Object] action key for an object-valued state", () => {
+    type FakeSnapshot = { state: { phase: string }; value: number };
+    const increment = vi.fn();
+    const collide = vi.fn();
+    const machine: Machine<
+      FakeSnapshot,
+      { increment: () => void; "[object Object]": { increment: () => void } }
+    > = {
+      actions: { increment, "[object Object]": { increment: collide } },
+      getSnapshot: () => ({ state: { phase: "ready" }, value: 1 }),
+      attach: () => () => {},
+    };
+    const combined = combine({ fake: machine });
+
+    combined.getSnapshot().fake.actions.increment();
+    expect(increment).toHaveBeenCalledTimes(1);
+    expect(collide).not.toHaveBeenCalled();
+  });
+
+  it("resolves current actions for number and symbol states", () => {
+    const byNumber = vi.fn();
+    const numberMachine = {
+      actions: { 1: { increment: byNumber } },
+      getSnapshot: () => ({ state: 1, value: 1 }),
+      attach: () => () => {},
+    } as unknown as Machine<{ state: 1; value: number }, { 1: { increment: () => void } }>;
+    const key = Symbol("ready");
+    const bySymbol = vi.fn();
+    const symbolMachine = {
+      actions: { [key]: { increment: bySymbol } },
+      getSnapshot: () => ({ state: key, value: 1 }),
+      attach: () => () => {},
+    } as unknown as Machine<
+      { state: typeof key; value: number },
+      Record<typeof key, { increment: () => void }>
+    >;
+    const combined = combine({ number: numberMachine, symbol: symbolMachine });
+
+    combined.getSnapshot().number.actions.increment();
+    combined.getSnapshot().symbol.actions.increment();
+    expect(byNumber).toHaveBeenCalledTimes(1);
+    expect(bySymbol).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps non-object actions as-is", () => {
+    const nullMachine = {
+      actions: null,
+      getSnapshot: () => ({ state: "ready", value: 1 }),
+      attach: () => () => {},
+    } as unknown as Machine<{ state: "ready"; value: number }, null>;
+    const stringMachine = {
+      actions: "flat",
+      getSnapshot: () => ({ state: "ready", value: 1 }),
+      attach: () => () => {},
+    } as unknown as Machine<{ state: "ready"; value: number }, string>;
+    const functionActions = Object.assign(() => {}, { ready: { increment: vi.fn() } });
+    const functionMachine = {
+      actions: functionActions,
+      getSnapshot: () => ({ state: "ready", value: 1 }),
+      attach: () => () => {},
+    } as unknown as Machine<{ state: "ready"; value: number }, typeof functionActions>;
+    const combined = combine({ null: nullMachine, string: stringMachine, fn: functionMachine });
+
+    expect(combined.getSnapshot().null.actions).toBeNull();
+    expect(combined.getSnapshot().string.actions).toBe("flat");
+    expect(combined.getSnapshot().fn.actions).toBe(functionActions);
+  });
+
+  it("registers the release listener with once: true", () => {
+    const machine: Machine<{ state: "ready"; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "ready", value: 1 }),
+      attach: () => () => {},
+    };
+    const addEventListener = vi.spyOn(AbortSignal.prototype, "addEventListener");
+    const combined = combine({ fake: machine });
+
+    const detach = combined.attach(() => () => {});
+
+    expect(addEventListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+    addEventListener.mockRestore();
+    detach();
+  });
+
   it("notifies when a source replaces an undefined-valued key", async () => {
     type FakeSnapshot = { state: string; value: number; x?: undefined; y?: undefined };
     let current: FakeSnapshot = { state: "a", value: 1, x: undefined };

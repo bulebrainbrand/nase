@@ -92,7 +92,7 @@ export type ActionsFor<S extends SnapshotLike, A> = S["state"] extends keyof A
   ? A[S["state"]]
   : S["state"] extends Record<string, unknown>
     ? {
-        [K in keyof A]: K extends keyof S
+        readonly [K in keyof A]: K extends keyof S
           ? S[K] extends SnapshotLike
             ? ActionsFor<S[K], A[K]>
             : A[K]

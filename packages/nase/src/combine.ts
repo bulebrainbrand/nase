@@ -54,8 +54,14 @@ function currentActionsOf(machine: AnyMachine, snapshot: PresentedRecord): unkno
       entries.map(([key]) => [key, (snapshot[key] as PresentedRecord).actions]),
     );
   }
-  const actions = machine.actions as PresentedRecord;
-  return actions[snapshot.state as string] ?? actions;
+  const actions = machine.actions as Record<PropertyKey, unknown>;
+  const state = snapshot.state;
+  return (typeof state === "string" || typeof state === "number" || typeof state === "symbol") &&
+    actions !== null &&
+    typeof actions === "object" &&
+    Object.hasOwn(actions, state)
+    ? actions[state]
+    : actions;
 }
 
 export function combine<const M extends Record<string, AnyMachine>>(
@@ -152,7 +158,7 @@ export function combine<const M extends Record<string, AnyMachine>>(
         unsubscribe();
       }
     };
-    controller.signal.addEventListener("abort", release);
+    controller.signal.addEventListener("abort", release, { once: true });
     const initial = read();
     const update = user(present(initial), controller.signal);
     if (controller.signal.aborted) {
