@@ -152,7 +152,7 @@ const articleDefinition = defineMachine<ArticleValues>()({
 const fetchMachine = fetchDefinition.spawn();
 export const langMachine = langDefinition.spawn();
 export const articleMachine = articleDefinition.spawn();
-export const statusMachine = combine(fetchMachine, langMachine);
+export const statusMachine = combine({ fetch: fetchMachine, lang: langMachine });
 const ThemeMount = createMount(themeMachine);
 const LangMount = createMount(langMachine);
 const FetchMount = createMount(fetchMachine);
@@ -226,7 +226,7 @@ function StatusPanel(
   return (
     <section class="panel" data-panel="status">
       <h2>combine</h2>
-      <p data-status>{`fetch=${props.state[0]} lang=${props.state[1]}`}</p>
+      <p data-status>{`fetch=${props.fetch.state} lang=${props.lang.state}`}</p>
       <p data-status-url>{`url=${url}`}</p>
     </section>
   );

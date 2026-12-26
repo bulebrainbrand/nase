@@ -55,12 +55,11 @@ type Listener<SnapshotType> = {
 };
 
 function sameSnapshot(a: object, b: object): boolean {
-  const aRecord = a as Record<string, unknown>;
-  const bRecord = b as Record<string, unknown>;
-  const keys = Object.keys(aRecord);
+  const aEntries = Object.entries(a);
+  const bEntries = new Map(Object.entries(b));
   return (
-    keys.length === Object.keys(bRecord).length &&
-    keys.every((key) => Object.is(aRecord[key], bRecord[key]))
+    aEntries.length === bEntries.size &&
+    aEntries.every(([key, value]) => Object.is(value, bEntries.get(key)))
   );
 }
 
@@ -88,7 +87,7 @@ function createMachineInstance<
   runAssert(initial);
   let current = initial;
   const listeners = new Set<Listener<InstanceSnapshot>>();
-  const actionMap = Object.create(null) as ActionMap;
+  const actionMap: ActionMap = Object.create(null);
   let flushScheduled = false;
 
   const actionsOf = (state: string): InstanceActions => {
@@ -114,9 +113,11 @@ function createMachineInstance<
     });
   };
 
-  for (const state of Object.keys(definition.states)) {
-    const transitionMap = definition.states[state as keyof ValueByState & string]
-      .transitions as Record<string, TransitionFn<InstanceSnapshot, InstanceSnapshot, any[]>>;
+  for (const [state, stateDefinition] of Object.entries(definition.states)) {
+    const transitionMap = stateDefinition.transitions as Record<
+      string,
+      TransitionFn<InstanceSnapshot, InstanceSnapshot, any[]>
+    >;
     const stateActions: Record<string, (...args: any[]) => void> = {};
     for (const name of Object.keys(transitionMap)) {
       const transition = transitionMap[name];
