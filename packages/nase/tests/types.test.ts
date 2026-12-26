@@ -1,6 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import { combine } from "../src/combine";
-import { defineMachine, type Machine, type NoActions, type Snapshot } from "../src/index";
+import {
+  defineMachine,
+  type CombinedOf,
+  type Machine,
+  type NoActions,
+  type Snapshot,
+} from "../src/index";
 import { when, whenAny } from "../src/when";
 
 describe("types", () => {
@@ -343,5 +349,61 @@ describe("types", () => {
     expectTypeOf<keyof ReturnType<typeof withSymbol.getSnapshot>>().toEqualTypeOf<
       "state" | "value" | "plain"
     >();
+  });
+
+  it("names the combine result type with CombinedOf", () => {
+    type DocValues = { editing: { text: string }; saved: { text: string } };
+    type ViewValues = { list: null; detail: number };
+    const doc = defineMachine<DocValues>()({
+      initial: { state: "editing", value: { text: "" } },
+      states: {
+        editing: {
+          transitions: {
+            save: (curr): Snapshot<DocValues> => ({ state: "saved", value: curr.value }),
+          },
+        },
+        saved: { transitions: {} },
+      },
+    }).spawn();
+    const view = defineMachine<ViewValues>()({
+      initial: { state: "list", value: null },
+      states: {
+        list: {
+          transitions: {
+            open: (_curr, id: number): Snapshot<ViewValues> => ({ state: "detail", value: id }),
+          },
+        },
+        detail: { transitions: {} },
+      },
+    }).spawn();
+
+    type App = CombinedOf<{ doc: typeof doc; view: typeof view }>;
+    const app: App = combine({ doc, view });
+    const roundTripped: ReturnType<typeof combine<{ doc: typeof doc; view: typeof view }>> = app;
+    expectTypeOf(app).toEqualTypeOf<App>();
+    expectTypeOf(roundTripped).toEqualTypeOf<App>();
+
+    const snapshot = app.getSnapshot();
+    expectTypeOf(snapshot.state).toEqualTypeOf<{
+      readonly doc: "editing" | "saved";
+      readonly view: "list" | "detail";
+    }>();
+    if (snapshot.doc.state === "editing") {
+      expectTypeOf(snapshot.doc.value).toEqualTypeOf<{ text: string }>();
+      expectTypeOf(snapshot.doc.actions.save).toEqualTypeOf<() => void>();
+    }
+    if (snapshot.view.state === "list") {
+      expectTypeOf(snapshot.view.value).toEqualTypeOf<null>();
+      expectTypeOf(snapshot.view.actions.open).parameter(0).toEqualTypeOf<number>();
+    }
+    expectTypeOf(app.actions.doc.editing.save).toEqualTypeOf<() => void>();
+    expectTypeOf(app.actions.view.list.open).parameter(0).toEqualTypeOf<number>();
+    app.attach((initial) => {
+      expectTypeOf(initial.actions.doc).toEqualTypeOf<{ save: () => void } | NoActions>();
+      expectTypeOf(initial.actions.view).toEqualTypeOf<
+        { open: (id: number) => void } | NoActions
+      >();
+      return () => {};
+    });
   });
 });

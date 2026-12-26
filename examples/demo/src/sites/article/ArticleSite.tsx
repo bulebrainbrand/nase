@@ -1,4 +1,4 @@
-import { combine, defineMachine, when } from "nase";
+import { combine, defineMachine, when, type CombinedOf } from "nase";
 import {
   createMount,
   createWhen,
@@ -152,12 +152,10 @@ function FetchPanel(props: SnapshotOf<typeof fetchDefinition>): VNode {
   );
 }
 
-type StatusMachine = ReturnType<
-  typeof combine<{
-    fetch: ReturnType<typeof fetchDefinition.spawn>;
-    lang: ReturnType<typeof langDefinition.spawn>;
-  }>
->;
+type StatusMachine = CombinedOf<{
+  fetch: ReturnType<typeof fetchDefinition.spawn>;
+  lang: ReturnType<typeof langDefinition.spawn>;
+}>;
 
 function StatusPanel(props: SnapshotOf<StatusMachine>): VNode {
   const url = props.fetch.state === "pending" ? props.fetch.value.url : "none";

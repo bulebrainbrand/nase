@@ -21,6 +21,11 @@ export type CombinedActions<M extends Record<string, AnyMachine>> = {
   readonly [K in keyof M & string]: ActionsOf<M[K]>;
 };
 
+export type CombinedOf<M extends Record<string, AnyMachine>> = Machine<
+  CombinedSnapshot<M>,
+  CombinedActions<M>
+>;
+
 type Listener<SnapshotType> = {
   update: (snapshot: SnapshotType) => void;
   snapshot: SnapshotType;
@@ -66,7 +71,7 @@ function currentActionsOf(machine: AnyMachine, snapshot: PresentedRecord): unkno
 
 export function combine<const M extends Record<string, AnyMachine>>(
   machines: M & { readonly state?: never; readonly value?: never; readonly actions?: never },
-): Machine<CombinedSnapshot<M>, CombinedActions<M>> {
+): CombinedOf<M> {
   type Combined = CombinedSnapshot<M>;
   type Actions = CombinedActions<M>;
   const entries = Object.entries<AnyMachine>(machines);
