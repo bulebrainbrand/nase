@@ -5,6 +5,7 @@ export const routes = {
   home: "/",
   article: "/article",
   playground: "/playground",
+  revision: "/revision",
   router: "/router/:id?",
 } as const;
 

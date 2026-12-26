@@ -21,6 +21,9 @@ importers:
       '@nase/jsx-adapter-shiki':
         specifier: workspace:*
         version: link:packages/jsx-adapter/shiki
+      '@nase/revision':
+        specifier: workspace:*
+        version: link:packages/revision
       '@nase/router':
         specifier: workspace:*
         version: link:packages/router

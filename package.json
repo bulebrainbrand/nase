@@ -25,6 +25,7 @@
     "@mizchi/mutator": "^0.5.9",
     "@nase/jsx": "workspace:*",
     "@nase/jsx-adapter-shiki": "workspace:*",
+    "@nase/revision": "workspace:*",
     "@nase/router": "workspace:*",
     "@vitest/coverage-v8": "5.1.2",
     "jsdom": "^31.3.0",

@@ -6,6 +6,7 @@ const navItems: Array<{ site: SiteName; href: string; label: string }> = [
   { site: "home", href: "/", label: "Home" },
   { site: "article", href: "/article", label: "Article" },
   { site: "playground", href: "/playground", label: "Playground" },
+  { site: "revision", href: "/revision", label: "Revision" },
   { site: "router", href: "/router", label: "Router" },
 ];
 
