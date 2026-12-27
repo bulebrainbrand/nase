@@ -197,6 +197,24 @@ describe("vdom", () => {
     expect(textElement.textContent).toBe("");
   });
 
+  it("removes the for attribute when htmlFor is false", () => {
+    const prev = h("label", { htmlFor: "target" });
+    const container = mountIn(prev);
+    const label = container.querySelector("label")!;
+
+    expect(label.htmlFor).toBe("target");
+
+    patch(prev, h("label", { htmlFor: false }), container);
+
+    expect(label.hasAttribute("for")).toBe(false);
+    expect(label.htmlFor).toBe("");
+
+    const falseContainer = mountIn(h("label", { htmlFor: false }));
+    const falseLabel = falseContainer.querySelector("label")!;
+
+    expect(falseLabel.hasAttribute("for")).toBe(false);
+  });
+
   it("removes style and dataset props entirely", () => {
     const prev = h("div", { style: { color: "red" }, dataset: { one: "1" } });
     const container = mountIn(prev);
