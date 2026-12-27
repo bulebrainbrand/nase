@@ -47,7 +47,9 @@ function transitionsFor(compiled: readonly CompiledRoute[]) {
   };
 }
 
-export function createRouterMachine<const R extends RouterRoutes>(routes: R): RouterMachine<R> {
+export function createRouterMachine<const R extends RouterRoutes>(
+  routes: R & { readonly notFound?: never },
+): RouterMachine<R> {
   const compiled = compileRoutes(routes);
   const states = Object.create(null) as Record<
     string,

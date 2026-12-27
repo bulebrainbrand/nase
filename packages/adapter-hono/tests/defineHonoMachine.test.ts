@@ -165,6 +165,33 @@ describe("defineHonoMachine", () => {
     expect(unparsable.value.cause).toBeInstanceOf(Error);
   });
 
+  it("keeps the status when an http error body is not valid json", async () => {
+    const invalid = await settled(
+      apiWith(
+        async () =>
+          new Response("not json", {
+            status: 404,
+            headers: { "content-type": "application/json" },
+          }),
+      ).health.$get.spawn(),
+    );
+    expect(invalid.state).toBe("error");
+    expect(invalid.value.kind).toBe("http");
+    expect(invalid.value.status).toBe(404);
+    expect(invalid.value.data).toBe("not json");
+
+    const empty = await settled(
+      apiWith(
+        async () =>
+          new Response(null, { status: 500, headers: { "content-type": "application/json" } }),
+      ).health.$get.spawn(),
+    );
+    expect(empty.state).toBe("error");
+    expect(empty.value.kind).toBe("http");
+    expect(empty.value.status).toBe(500);
+    expect(empty.value.data).toBeUndefined();
+  });
+
   it("cancels on signal abort and ignores the late response", async () => {
     let fetchSignal: AbortSignal | undefined;
     const api = apiWith(async (_input, init) => {
@@ -215,6 +242,65 @@ describe("defineHonoMachine", () => {
     expect(snapshot.state).toBe("success");
     expect(snapshot.value.attempt).toBe(1);
     expect(snapshot.value.data.title).toBe("call 2");
+  });
+
+  it("ignores a stale cancel reference after retry starts a new attempt", async () => {
+    let calls = 0;
+    const api = apiWith(async () => {
+      calls++;
+      await sleep(20);
+      return Response.json({ id: "1", title: `call ${calls}` });
+    });
+    const machine = api.articles[":id"].$get.spawn({ param: { id: "1" } });
+    const staleCancel = machine.actions.pending.cancel;
+    let snapshotCancel: (() => void) | undefined;
+    machine.attach((initial) => {
+      if (initial.state === "pending") {
+        snapshotCancel = initial.actions.cancel;
+      }
+      return () => {};
+    });
+
+    staleCancel();
+    expect(machine.getSnapshot().state).toBe("cancelled");
+    await sleep(40);
+
+    machine.actions.cancelled.retry();
+    expect(machine.getSnapshot().state).toBe("pending");
+    staleCancel();
+    snapshotCancel?.();
+    expect(machine.getSnapshot().state).toBe("pending");
+
+    const snapshot = await settled(machine);
+    expect([snapshot.state, snapshot.value.attempt, snapshot.value.data.title]).toEqual([
+      "success",
+      1,
+      "call 2",
+    ]);
+
+    machine.actions.pending.cancel();
+    expect(machine.getSnapshot().state).toBe("success");
+  });
+
+  it("ignores a stale retry reference after a newer attempt succeeds", async () => {
+    let calls = 0;
+    const api = apiWith(async () => {
+      calls++;
+      return Response.json({ id: "1", title: `call ${calls}` });
+    });
+    const machine = api.articles[":id"].$get.spawn({ param: { id: "1" } });
+    expect((await settled(machine)).state).toBe("success");
+    const staleRetry = machine.actions.success.retry;
+
+    staleRetry();
+    expect((await settled(machine)).value.attempt).toBe(1);
+    expect(calls).toBe(2);
+
+    staleRetry();
+    await sleep(20);
+    expect(machine.getSnapshot().state).toBe("success");
+    expect(machine.getSnapshot().value.attempt).toBe(1);
+    expect(calls).toBe(2);
   });
 
   it("retries from error and from success", async () => {

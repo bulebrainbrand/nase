@@ -1,4 +1,4 @@
-import { describe, expectTypeOf, it } from "vite-plus/test";
+import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import { h, type VNode } from "@nase/jsx";
 import { when } from "nase";
 import { defineLinkTag, defineRouteTag, defineWhenTag } from "../src/jsx";
@@ -12,6 +12,17 @@ const routes = {
 } as const;
 
 describe("router types", () => {
+  it("reserves the notFound route name", () => {
+    expect(() =>
+      // @ts-expect-error notFound is reserved for the not-found state
+      matchRoute({ home: "/", notFound: "/missing" }, "/"),
+    ).toThrow('Route name "notFound" is reserved for the not-found state');
+    expect(() =>
+      // @ts-expect-error notFound is reserved for the not-found state
+      createRouterMachine({ home: "/", notFound: "/missing" }),
+    ).toThrow('Route name "notFound" is reserved for the not-found state');
+  });
+
   it("narrows route values", () => {
     const snapshot = matchRoute(routes, "/articles/42");
 

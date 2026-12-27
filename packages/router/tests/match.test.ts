@@ -79,10 +79,43 @@ describe("matchRoute", () => {
     expect(snapshot.state).toBe("about");
   });
 
-  it("keeps definition order for equal specificity", () => {
-    const snapshot = matchRoute({ first: "/:left/b", second: "/a/:right" } as const, "/a/b");
+  it("ranks segments from the left, so an earlier static segment wins", () => {
+    const paramFirst = matchRoute({ first: "/:left/b", second: "/a/:right" } as const, "/a/b");
+    const staticFirst = matchRoute({ second: "/a/:right", first: "/:left/b" } as const, "/a/b");
 
-    expect(snapshot.state).toBe("first");
+    expect(paramFirst.state).toBe("second");
+    expect(staticFirst.state).toBe("second");
+  });
+
+  it("keeps definition order for a complete rank tie", () => {
+    const first = matchRoute({ first: "/:left/b", second: "/:right/b" } as const, "/a/b");
+    const second = matchRoute({ second: "/:right/b", first: "/:left/b" } as const, "/a/b");
+
+    expect(first.state).toBe("first");
+    expect(second.state).toBe("second");
+  });
+
+  it("lets the leftmost rank difference decide over later static segments", () => {
+    const snapshot = matchRoute(
+      { optional: "/x/:a/:b?", laterStatic: "/:a/:b/z" } as const,
+      "/x/y/z",
+    );
+
+    expect(snapshot.state).toBe("optional");
+  });
+
+  it("prefers the root route over an optional parameter", () => {
+    const rootFirst = matchRoute({ home: "/", maybe: "/:a?" } as const, "/");
+    const optionalFirst = matchRoute({ maybe: "/:a?", home: "/" } as const, "/");
+
+    expect(rootFirst.state).toBe("home");
+    expect(optionalFirst.state).toBe("home");
+  });
+
+  it("ranks a required parameter over an optional one", () => {
+    const snapshot = matchRoute({ optional: "/a/:b?", required: "/a/:b/:c?" } as const, "/a/x");
+
+    expect(snapshot.state).toBe("required");
   });
 
   it("ignores a trailing slash", () => {
@@ -203,10 +236,52 @@ describe("matchRoute", () => {
     expect(matchRoute(optional, "/pair/a/b").value.params).toEqual({ left: "a", right: "b" });
   });
 
-  it("prefers a required route over an optional one for the same path", () => {
+  it("prefers the longer route when ranks tie up to the shorter length", () => {
     const snapshot = matchRoute({ optional: "/router/:id?", index: "/router" } as const, "/router");
+    const reversed = matchRoute({ index: "/router", optional: "/router/:id?" } as const, "/router");
 
-    expect(snapshot.state).toBe("index");
+    expect(snapshot.state).toBe("optional");
+    expect(reversed.state).toBe("optional");
+  });
+
+  it("prefers the longer route when the extra segment is optional after a parameter", () => {
+    const snapshot = matchRoute({ longer: "/a/:b/:c?", shorter: "/a/:b" } as const, "/a/x");
+    const reversed = matchRoute({ shorter: "/a/:b", longer: "/a/:b/:c?" } as const, "/a/x");
+
+    expect(snapshot.state).toBe("longer");
+    expect(reversed.state).toBe("longer");
+  });
+
+  it("prefers the longer route when it has two extra optional segments", () => {
+    const snapshot = matchRoute({ longer: "/a/:b?/:c?", shorter: "/a" } as const, "/a");
+    const reversed = matchRoute({ shorter: "/a", longer: "/a/:b?/:c?" } as const, "/a");
+
+    expect(snapshot.state).toBe("longer");
+    expect(reversed.state).toBe("longer");
+  });
+
+  it("prefers the root route over two optional parameters", () => {
+    const snapshot = matchRoute({ home: "/", maybe: "/:a?/:b?" } as const, "/");
+    const reversed = matchRoute({ maybe: "/:a?/:b?", home: "/" } as const, "/");
+
+    expect(snapshot.state).toBe("home");
+    expect(reversed.state).toBe("home");
+  });
+
+  it("ranks a required parameter over an optional one at the same length", () => {
+    const snapshot = matchRoute({ optional: "/a/:b?", required: "/a/:b" } as const, "/a/x");
+    const reversed = matchRoute({ required: "/a/:b", optional: "/a/:b?" } as const, "/a/x");
+
+    expect(snapshot.state).toBe("required");
+    expect(reversed.state).toBe("required");
+  });
+
+  it("ranks a static segment over an optional parameter at the same position", () => {
+    const snapshot = matchRoute({ optional: "/a/:b?", fixed: "/a/b" } as const, "/a/b");
+    const reversed = matchRoute({ fixed: "/a/b", optional: "/a/:b?" } as const, "/a/b");
+
+    expect(snapshot.state).toBe("fixed");
+    expect(reversed.state).toBe("fixed");
   });
 
   it("rejects optional parameters that are not trailing", () => {
