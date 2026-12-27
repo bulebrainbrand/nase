@@ -287,8 +287,14 @@ function removeProperty(el: HTMLElement, name: string, prev: unknown): void {
 
 function setProperty(el: HTMLElement, name: string, next: unknown): void {
   const record = el as unknown as Record<string, unknown>;
-  if (!Object.is(record[name], next)) {
-    record[name] = next;
+  const value =
+    next === false || next === null || next === undefined
+      ? typeof record[name] === "boolean"
+        ? false
+        : ""
+      : next;
+  if (!Object.is(record[name], value)) {
+    record[name] = value;
   }
   if (next === false || next === null || next === undefined) {
     el.removeAttribute(attributeName(name));
