@@ -63,7 +63,7 @@ type RouteSegment =
 export type CompiledRoute = {
   readonly name: string;
   readonly segments: readonly RouteSegment[];
-  readonly staticCount: number;
+  readonly ranks: readonly number[];
   readonly optionalCount: number;
 };
 
@@ -147,21 +147,35 @@ function compileRoute(name: string, pattern: string): CompiledRoute {
         }
       : { kind: "static", value: decodeSegment(segment) },
   );
+  const ranks =
+    segments.length === 0
+      ? [2]
+      : segments.map((segment) => (segment.kind === "static" ? 2 : segment.optional ? 0 : 1));
   return {
     name,
     segments,
-    staticCount: segments.filter((segment) => segment.kind === "static").length,
+    ranks,
     optionalCount,
   };
 }
 
+function compareRoutes(left: CompiledRoute, right: CompiledRoute): number {
+  const shared = Math.min(left.ranks.length, right.ranks.length);
+  for (let index = 0; index < shared; index += 1) {
+    if (left.ranks[index] !== right.ranks[index]) {
+      return right.ranks[index] - left.ranks[index];
+    }
+  }
+  return right.ranks.length - left.ranks.length;
+}
+
 export function compileRoutes<R extends RouterRoutes>(routes: R): CompiledRoute[] {
+  if (Object.hasOwn(routes, "notFound")) {
+    throw new Error('Route name "notFound" is reserved for the not-found state');
+  }
   return Object.keys(routes)
     .map((name) => compileRoute(name, routes[name]))
-    .sort(
-      (left, right) =>
-        right.staticCount - left.staticCount || left.optionalCount - right.optionalCount,
-    );
+    .sort(compareRoutes);
 }
 
 function matchSegments(
@@ -226,6 +240,9 @@ export function resolveRoute(
   };
 }
 
-export function matchRoute<R extends RouterRoutes>(routes: R, url: string): RouterSnapshot<R> {
+export function matchRoute<R extends RouterRoutes>(
+  routes: R & { readonly notFound?: never },
+  url: string,
+): RouterSnapshot<R> {
   return resolveRoute(compileRoutes(routes), url, false) as RouterSnapshot<R>;
 }

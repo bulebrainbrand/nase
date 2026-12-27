@@ -164,11 +164,13 @@ function createMachineInstance<
     const handleExternalAbort = () => controller.abort();
     externalSignal?.addEventListener("abort", handleExternalAbort, { once: true });
     const update = user(present(current), controller.signal);
+    if (controller.signal.aborted) {
+      return () => {};
+    }
     const listener: Listener<InstanceSnapshot> = {
       update: (snapshot) => update(present(snapshot)),
       snapshot: current,
     };
-    update(present(current));
     listeners.add(listener);
     controller.signal.addEventListener(
       "abort",
@@ -178,6 +180,7 @@ function createMachineInstance<
       },
       { once: true },
     );
+    update(present(current));
     return () => controller.abort();
   };
 

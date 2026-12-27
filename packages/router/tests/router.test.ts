@@ -76,6 +76,13 @@ describe("createRouterMachine", () => {
     expect(router.getSnapshot()).toBe(before);
   });
 
+  it("rejects a route named notFound", () => {
+    expect(() =>
+      // @ts-expect-error notFound is reserved for the not-found state
+      createRouterMachine({ home: "/", notFound: "/missing" }),
+    ).toThrow('Route name "notFound" is reserved for the not-found state');
+  });
+
   it("falls back to notFound and leaves it again", () => {
     const router = createRouterMachine(routes);
 

@@ -46,10 +46,10 @@ export type EndpointValues<F> = {
 export type EndpointSnapshot<F> = Snapshot<EndpointValues<F>>;
 
 export type EndpointActions = {
-  pending: { cancel(): void };
-  success: { retry(): void };
-  error: { retry(): void };
-  cancelled: { retry(): void };
+  pending: { cancel(this: void): void };
+  success: { retry(this: void): void };
+  error: { retry(this: void): void };
+  cancelled: { retry(this: void): void };
 };
 
 export type EndpointMachine<F> = Machine<EndpointSnapshot<F>, EndpointActions>;
@@ -134,11 +134,18 @@ async function parseBody(res: Response): Promise<unknown> {
     return undefined;
   }
   const contentType = res.headers.get("content-type") ?? "";
-  if (contentType.includes("json")) {
-    return res.json();
-  }
   const text = await res.text();
-  return text === "" ? undefined : text;
+  if (!contentType.includes("json")) {
+    return text === "" ? undefined : text;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (cause) {
+    if (res.ok) {
+      throw cause;
+    }
+    return text === "" ? undefined : text;
+  }
 }
 
 function spawnEndpoint(
@@ -151,7 +158,7 @@ function spawnEndpoint(
       ? { state: "cancelled", value: { input, attempt: 0 } }
       : { state: "pending", value: { input, attempt: 0 } },
   );
-  let currentController: AbortController | undefined;
+  let currentController = new AbortController();
 
   const run = async (value: AnyValue): Promise<void> => {
     const controller = new AbortController();
@@ -193,17 +200,17 @@ function spawnEndpoint(
 
   machine.attach(() => (snapshot) => {
     if (snapshot.state === "pending") {
-      currentController?.abort();
+      currentController.abort();
       void run(snapshot.value);
     } else if (snapshot.state === "cancelled") {
-      currentController?.abort();
+      currentController.abort();
     }
   });
 
   externalSignal?.addEventListener(
     "abort",
     () => {
-      currentController?.abort();
+      currentController.abort();
       if (machine.getSnapshot().state === "pending") {
         machine.actions.pending.cancel();
       }
@@ -211,32 +218,50 @@ function spawnEndpoint(
     { once: true },
   );
 
-  const retry = (): void => {
+  const cancelFor = (attempt: number) => (): void => {
+    const snapshot = machine.getSnapshot();
+    if (snapshot.state !== "pending" || snapshot.value.attempt !== attempt) {
+      return;
+    }
+    currentController.abort();
+    machine.actions.pending.cancel();
+  };
+
+  const retryFor = (state: "success" | "error" | "cancelled", attempt: number) => (): void => {
     if (externalSignal?.aborted) {
       return;
     }
     const snapshot = machine.getSnapshot();
-    if (snapshot.state !== "pending") {
-      machine.actions[snapshot.state].retry();
+    if (snapshot.state !== state || snapshot.value.attempt !== attempt) {
+      return;
     }
+    machine.actions[snapshot.state].retry();
   };
 
+  const actionsFor = (snapshot: Snapshot<InternalValues>) =>
+    snapshot.state === "pending"
+      ? { cancel: cancelFor(snapshot.value.attempt) }
+      : { retry: retryFor(snapshot.state, snapshot.value.attempt) };
+
   const actions: EndpointActions = {
-    pending: {
-      cancel: () => {
-        currentController?.abort();
-        machine.actions.pending.cancel();
-      },
+    get pending() {
+      return { cancel: cancelFor(machine.getSnapshot().value.attempt) };
     },
-    success: { retry },
-    error: { retry },
-    cancelled: { retry },
+    get success() {
+      return { retry: retryFor("success", machine.getSnapshot().value.attempt) };
+    },
+    get error() {
+      return { retry: retryFor("error", machine.getSnapshot().value.attempt) };
+    },
+    get cancelled() {
+      return { retry: retryFor("cancelled", machine.getSnapshot().value.attempt) };
+    },
   };
 
   const present = (
     snapshot: Snapshot<InternalValues>,
   ): SnapshotWithActions<Snapshot<InternalValues>, EndpointActions> =>
-    ({ ...snapshot, actions: actions[snapshot.state] }) as SnapshotWithActions<
+    ({ ...snapshot, actions: actionsFor(snapshot) }) as SnapshotWithActions<
       Snapshot<InternalValues>,
       EndpointActions
     >;

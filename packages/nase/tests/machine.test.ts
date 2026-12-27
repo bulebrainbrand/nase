@@ -321,17 +321,17 @@ describe("machine", () => {
     const signals: AbortSignal[] = [];
     const addExternalListener = vi.spyOn(external.signal, "addEventListener");
     const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
-    let addInternalListener: ReturnType<typeof vi.spyOn>;
+    const addInternalListener = vi.spyOn(AbortSignal.prototype, "addEventListener");
 
     machine.attach((_initial, signal) => {
       signals.push(signal);
-      addInternalListener = vi.spyOn(signal, "addEventListener");
       return update;
     }, external.signal);
     update.mockClear();
 
     expect(addExternalListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
     expect(addInternalListener).toHaveBeenCalledWith("abort", expect.any(Function), { once: true });
+    addInternalListener.mockRestore();
 
     external.abort();
 
@@ -354,6 +354,45 @@ describe("machine", () => {
     const detach = machine.attach(user, external.signal);
 
     expect(user).not.toHaveBeenCalled();
+    expect(detach()).toBeUndefined();
+  });
+
+  it("does not register a listener when aborted inside the initial callback", async () => {
+    const machine = numberDefinition.spawn();
+    const external = new AbortController();
+    const update = vi.fn();
+
+    const detach = machine.attach(() => {
+      external.abort();
+      return update;
+    }, external.signal);
+
+    machine.actions.idle.set(3);
+    await flush();
+
+    expect(update).not.toHaveBeenCalled();
+    expect(detach()).toBeUndefined();
+  });
+
+  it("removes the listener when aborted inside the first update", async () => {
+    const machine = numberDefinition.spawn();
+    const external = new AbortController();
+    let calls = 0;
+
+    const detach = machine.attach(
+      () => () => {
+        calls++;
+        external.abort();
+      },
+      external.signal,
+    );
+
+    expect(calls).toBe(1);
+
+    machine.actions.idle.set(3);
+    await flush();
+
+    expect(calls).toBe(1);
     expect(detach()).toBeUndefined();
   });
 
