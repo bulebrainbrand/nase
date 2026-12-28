@@ -66,6 +66,38 @@ describe("attachHistory", () => {
     detach();
   });
 
+  it("replaces the current entry when navigating to the same url with replace", async () => {
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    push.mockClear();
+    replace.mockClear();
+    const router = createRouterMachine(routes);
+    const detach = attachHistory(router);
+
+    router.actions.home.navigate("/articles/1");
+    await flush();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+
+    router.actions.article.navigate("/articles/1", { replace: true });
+    await flush();
+
+    const replaced = router.getSnapshot();
+    expect(replaced.state === "article" ? replaced.value.replace : null).toBe(true);
+    expect(replace).toHaveBeenCalledWith(null, "", "/articles/1");
+    expect(push).toHaveBeenCalledTimes(1);
+
+    router.actions.article.navigate("/articles/1");
+    await flush();
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state === "article" ? snapshot.value.replace : null).toBe(false);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledTimes(1);
+
+    detach();
+  });
+
   it("removes the popstate listener on detach", async () => {
     const router = createRouterMachine(routes);
     const detach = attachHistory(router);

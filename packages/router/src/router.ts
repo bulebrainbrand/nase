@@ -23,7 +23,7 @@ export type RouterMachine<R extends RouterRoutes> = Machine<RouterSnapshot<R>, R
 
 type RuntimeSnapshot = {
   readonly state: string;
-  readonly value: { readonly url: string };
+  readonly value: { readonly url: string; readonly replace: boolean };
 };
 
 function resolveNext(
@@ -33,7 +33,7 @@ function resolveNext(
   curr?: RuntimeSnapshot,
 ): RuntimeSnapshot {
   const next = resolveRoute(compiled, url, replace);
-  if (curr && curr.state === next.state && curr.value.url === next.value.url) {
+  if (curr && curr.value.url === next.value.url && curr.value.replace === next.value.replace) {
     return curr;
   }
   return next;

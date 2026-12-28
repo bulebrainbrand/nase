@@ -66,6 +66,34 @@ describe("createRouterMachine", () => {
     expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("7");
   });
 
+  it("updates replace when navigating to the same url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1");
+    const before = router.getSnapshot();
+
+    router.actions.article.navigate("/articles/1", { replace: true });
+
+    const replaced = router.getSnapshot();
+    expect(replaced).not.toBe(before);
+    expect(replaced.state === "article" ? replaced.value.replace : null).toBe(true);
+
+    router.actions.article.navigate("/articles/1");
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot).not.toBe(replaced);
+    expect(snapshot.state === "article" ? snapshot.value.replace : null).toBe(false);
+  });
+
+  it("clears replace when sync repeats the url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1", { replace: true });
+
+    router.actions.article.sync("/articles/1");
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state === "article" ? snapshot.value.replace : null).toBe(false);
+  });
+
   it("keeps the snapshot when sync repeats the url", () => {
     const router = createRouterMachine(routes);
     router.actions.home.navigate("/articles/7");

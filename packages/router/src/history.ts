@@ -63,7 +63,7 @@ export function createHistoryUser<SnapshotType extends RouterHistorySnapshot, A>
         readonly actions: RouterHistoryActions;
       };
       actions = next.actions;
-      if (next.value.url === lastUrl) {
+      if (next.value.url === lastUrl && !next.value.replace) {
         return;
       }
       const destination = next.value.url;
