@@ -236,6 +236,57 @@ describe("machine", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("notifies when an undefined-valued extra key is renamed", async () => {
+    type Values = { idle: number };
+    type Extra = { a?: undefined; b?: undefined; c?: number; d?: number };
+    const definition = defineMachine<Values, Extra>()({
+      initial: { state: "idle", value: 0, a: undefined },
+      states: {
+        idle: {
+          transitions: {
+            renameUndefined: (): Snapshot<Values, Extra> => ({
+              state: "idle",
+              value: 0,
+              b: undefined,
+            }),
+            keepUndefined: (): Snapshot<Values, Extra> => ({
+              state: "idle",
+              value: 0,
+              b: undefined,
+            }),
+            setDefined: (): Snapshot<Values, Extra> => ({ state: "idle", value: 0, c: 1 }),
+            renameDefined: (): Snapshot<Values, Extra> => ({ state: "idle", value: 0, d: 1 }),
+          },
+        },
+      },
+    });
+    const machine = definition.spawn();
+    const seen: Array<Snapshot<Values, Extra>> = [];
+    machine.attach(() => (snapshot) => {
+      seen.push(snapshot);
+    });
+
+    machine.actions.idle.renameUndefined();
+    await flush();
+    expect(seen).toHaveLength(2);
+    expect("a" in seen[1]).toBe(false);
+    expect("b" in seen[1]).toBe(true);
+
+    machine.actions.idle.keepUndefined();
+    await flush();
+    expect(seen).toHaveLength(2);
+
+    machine.actions.idle.setDefined();
+    await flush();
+    expect(seen).toHaveLength(3);
+
+    machine.actions.idle.renameDefined();
+    await flush();
+    expect(seen).toHaveLength(4);
+    expect("c" in seen[3]).toBe(false);
+    expect(seen[3].d).toBe(1);
+  });
+
   it("notifies every listener once per batch", async () => {
     const machine = counterDefinition.spawn();
     const first = vi.fn();
