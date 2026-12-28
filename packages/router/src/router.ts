@@ -6,6 +6,7 @@ import {
   type RouterRoutes,
   type RouterSnapshot,
   type RouterValues,
+  type ValidRoutes,
 } from "./match";
 
 export type NavigateOptions = { readonly replace?: boolean };
@@ -56,7 +57,7 @@ function transitionsFor(compiled: readonly CompiledRoute[]) {
 }
 
 export function createRouterMachine<const R extends RouterRoutes>(
-  routes: R & { readonly notFound?: never },
+  routes: R & ValidRoutes<R>,
 ): RouterMachine<R> {
   const compiled = compileRoutes(routes);
   const states = Object.create(null) as Record<
