@@ -2,6 +2,147 @@
 
 function MathMin(a: int, b: int): int { if a <= b then a else b }
 
+function {:axiom} decodeSegment(segment: string): string
+
+datatype RouteSegment = static_(value: string) | param(name: string, optional: bool)
+
+datatype CompiledRoute = CompiledRoute(name: string, segments: seq<RouteSegment>, ranks: seq<int>, optionalCount: int)
+
+datatype ParamEntry = ParamEntry(name: string, value: string, position: int)
+
+function isOptionalSegment(segment: string): bool
+{
+  (((|segment| >= |":"| && segment[..|":"|] == ":") && (|segment| >= |"?"| && segment[|segment|-|"?"|..] == "?")) && (|segment| > 2))
+}
+
+lemma isOptionalSegment_ensures(segment: string)
+  ensures (isOptionalSegment(segment) == (((|segment| >= |":"| && segment[..|":"|] == ":") && (|segment| >= |"?"| && segment[|segment|-|"?"|..] == "?")) && (|segment| > 2)))
+{
+}
+
+function rankSegment(segment: RouteSegment): int
+{
+  match segment {
+    case static_(i_segment_value) =>
+      2
+    case param(i_segment_name, i_segment_optional) =>
+      if i_segment_optional then
+        0
+      else
+        1
+  }
+}
+
+lemma rankSegment_ensures(segment: RouteSegment)
+  ensures (segment.static_? ==> (rankSegment(segment) == 2))
+  ensures (segment.param? ==> (segment.optional == true) ==> (rankSegment(segment) == 0))
+  ensures (segment.param? ==> (segment.optional == false) ==> (rankSegment(segment) == 1))
+{
+}
+
+method optionalCountIfTrailing(segments: seq<string>) returns (res: int)
+  ensures ((res == -1) || ((0 <= res) && (res <= |segments|)))
+  ensures ((0 <= res) ==> forall k: nat :: ((k < (|segments| - res)) ==> (isOptionalSegment(segments[k]) == false)))
+  ensures ((0 <= res) ==> forall k: nat :: (((|segments| - res) <= k) ==> (k < |segments|) ==> ((isOptionalSegment(segments[k]) == true) && (|segments[k]| > 2))))
+  ensures ((res < 0) ==> exists i: nat, j: nat :: ((((i < j) && (j < |segments|)) && (isOptionalSegment(segments[i]) == true)) && (isOptionalSegment(segments[j]) == false)))
+{
+  var optionalCount := 0;
+  var index := 0;
+  while (index < |segments|)
+    invariant (0 <= index)
+    invariant (index <= |segments|)
+    invariant (0 <= optionalCount)
+    invariant (optionalCount <= index)
+    invariant forall k: nat :: ((k < (index - optionalCount)) ==> (isOptionalSegment(segments[k]) == false))
+    invariant forall k: nat :: (((index - optionalCount) <= k) ==> (k < index) ==> ((isOptionalSegment(segments[k]) == true) && (|segments[k]| > 2)))
+    invariant ((optionalCount > 0) ==> ((index > 0) && (isOptionalSegment(segments[(index - 1)]) == true)))
+    decreases (|segments| - index)
+  {
+    var i_t0 := isOptionalSegment(segments[index]);
+    if i_t0 {
+      optionalCount := (optionalCount + 1);
+    } else if (optionalCount > 0) {
+      return -1;
+    }
+    index := (index + 1);
+  }
+  return optionalCount;
+}
+
+method stripOptionalMarkers(segments: seq<string>, optionalCount: int) returns (res: seq<string>)
+  requires (0 <= optionalCount)
+  requires (optionalCount <= |segments|)
+  requires forall k: nat :: ((k < (|segments| - optionalCount)) ==> (isOptionalSegment(segments[k]) == false))
+  requires forall k: nat :: (((|segments| - optionalCount) <= k) ==> (k < |segments|) ==> ((isOptionalSegment(segments[k]) == true) && (|segments[k]| > 2)))
+  ensures (|res| == |segments|)
+  ensures forall k: nat :: ((k < (|segments| - optionalCount)) ==> (res[k] == segments[k]))
+  ensures forall k: nat :: (((|segments| - optionalCount) <= k) ==> (k < |segments|) ==> (res[k] == segments[k][0..(|segments[k]| - 1)]))
+{
+  var stripped: seq<string> := [];
+  var index := 0;
+  while (index < |segments|)
+    invariant (0 <= index)
+    invariant (index <= |segments|)
+    invariant (|stripped| == index)
+    invariant forall k: nat :: ((k < index) ==> (k < (|segments| - optionalCount)) ==> (stripped[k] == segments[k]))
+    invariant forall k: nat :: (((|segments| - optionalCount) <= k) ==> (k < index) ==> (stripped[k] == segments[k][0..(|segments[k]| - 1)]))
+    decreases (|segments| - index)
+  {
+    var segment := segments[index];
+    stripped := (stripped + [(if (index >= (|segments| - optionalCount)) then segment[0..|segment|-1] else segment)]);
+    index := (index + 1);
+  }
+  return stripped;
+}
+
+method segmentsForCanonical(canonical: seq<string>, optionalCount: int) returns (res: seq<RouteSegment>)
+  requires (0 <= optionalCount)
+  requires (optionalCount <= |canonical|)
+  ensures (|res| == |canonical|)
+  ensures forall k: nat :: ((k < |canonical|) ==> (|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":") ==> ((res[k].param? && (res[k].name == decodeSegment(canonical[k][1..]))) && (res[k].optional == (k >= (|canonical| - optionalCount)))))
+  ensures forall k: nat :: ((k < |canonical|) ==> !((|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":")) ==> (res[k].static_? && (res[k].value == decodeSegment(canonical[k]))))
+{
+  var segments: seq<RouteSegment> := [];
+  var index := 0;
+  while (index < |canonical|)
+    invariant (0 <= index)
+    invariant (index <= |canonical|)
+    invariant (|segments| == index)
+    invariant forall k: nat :: ((k < index) ==> (|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":") ==> ((segments[k].param? && (segments[k].name == decodeSegment(canonical[k][1..]))) && (segments[k].optional == (k >= (|canonical| - optionalCount)))))
+    invariant forall k: nat :: ((k < index) ==> !((|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":")) ==> (segments[k].static_? && (segments[k].value == decodeSegment(canonical[k]))))
+    decreases (|canonical| - index)
+  {
+    var segment := canonical[index];
+    segments := (segments + [(if (|segment| >= |":"| && segment[..|":"|] == ":") then param(decodeSegment(segment[1..]), (index >= (|canonical| - optionalCount))) else static_(decodeSegment(segment)))]);
+    index := (index + 1);
+  }
+  return segments;
+}
+
+method ranksForSegments(segments: seq<RouteSegment>) returns (res: seq<int>)
+  ensures ((|segments| == 0) ==> ((|res| == 1) && (res[0] == 2)))
+  ensures ((|segments| > 0) ==> (|res| == |segments|))
+  ensures forall k: nat :: ((k < |segments|) ==> (res[k] == rankSegment(segments[k])))
+{
+  if (|segments| == 0) {
+    return [2];
+  }
+  var ranks: seq<int> := [];
+  var index := 0;
+  while (index < |segments|)
+    invariant (0 <= index)
+    invariant (index <= |segments|)
+    invariant (|ranks| == index)
+    invariant forall k: nat :: ((k < index) ==> (ranks[k] == rankSegment(segments[k])))
+    decreases (|segments| - index)
+  {
+    var i_t1 := rankSegment(segments[index]);
+    ranks := (ranks + [i_t1]);
+    index := (index + 1);
+  }
+  return ranks;
+}
+
 method compareRanks(left: seq<int>, right: seq<int>) returns (res: int)
   ensures ((res == 0) <==> ((|left| == |right|) && forall k: nat :: ((k < |left|) ==> (left[k] == right[k]))))
   ensures ((res < 0) <==> ((exists i: nat :: ((((i < |left|) && (i < |right|)) && forall k: nat :: ((k < i) ==> (left[k] == right[k]))) && (left[i] > right[i]))) || ((forall k: nat :: ((k < |left|) ==> (k < |right|) ==> (left[k] == right[k]))) && (|left| > |right|))))
@@ -24,4 +165,59 @@ method compareRanks(left: seq<int>, right: seq<int>) returns (res: int)
     index := (index + 1);
   }
   return (|right| - |left|);
+}
+
+method matchesSegments(route: CompiledRoute, segments: seq<string>) returns (res: bool)
+  ensures ((res == true) <==> (((|segments| <= |route.segments|) && (|segments| >= (|route.segments| - route.optionalCount))) && forall k: nat :: ((k < |segments|) ==> route.segments[k].static_? ==> (route.segments[k].value == segments[k]))))
+{
+  if ((|segments| > |route.segments|) || (|segments| < (|route.segments| - route.optionalCount))) {
+    return false;
+  }
+  var index := 0;
+  while (index < |segments|)
+    invariant (0 <= index)
+    invariant (index <= |segments|)
+    invariant forall k: nat :: ((k < index) ==> route.segments[k].static_? ==> (route.segments[k].value == segments[k]))
+    decreases (|segments| - index)
+  {
+    var pattern := route.segments[index];
+    if (pattern.static_? && (pattern.value != segments[index])) {
+      return false;
+    }
+    index := (index + 1);
+  }
+  return true;
+}
+
+method paramEntries(route: CompiledRoute, segments: seq<string>) returns (res: seq<ParamEntry>)
+  requires (|segments| <= |route.segments|)
+  ensures (|res| <= |segments|)
+  ensures forall i: nat :: ((i < |res|) ==> (((((0 <= res[i].position) && (res[i].position < |segments|)) && route.segments[res[i].position].param?) && (res[i].name == route.segments[res[i].position].name)) && (res[i].value == segments[res[i].position])))
+  ensures forall i: nat :: ((0 < i) ==> (i < |res|) ==> (res[(i - 1)].position < res[i].position))
+  ensures forall k: nat :: ((k < |segments|) ==> route.segments[k].param? ==> exists i: nat :: ((i < |res|) && (res[i].position == k)))
+{
+  var entries: seq<ParamEntry> := [];
+  var positions: seq<int> := [];
+  var index := 0;
+  while (index < |segments|)
+    invariant (0 <= index)
+    invariant (index <= |segments|)
+    invariant (|entries| <= index)
+    invariant (|positions| == |entries|)
+    invariant forall i: nat :: ((i < |entries|) ==> ((((((0 <= positions[i]) && (positions[i] < index)) && route.segments[positions[i]].param?) && (entries[i].name == route.segments[positions[i]].name)) && (entries[i].value == segments[positions[i]])) && (entries[i].position == positions[i])))
+    invariant forall i: nat :: ((0 < i) ==> (i < |positions|) ==> (positions[(i - 1)] < positions[i]))
+    invariant forall k: nat :: ((k < index) ==> route.segments[k].param? ==> (k in positions))
+    decreases (|segments| - index)
+  {
+    var pattern := route.segments[index];
+    match pattern {
+      case param(_, _) =>
+        entries := (entries + [ParamEntry(pattern.name, segments[index], index)]);
+        positions := (positions + [index]);
+      case static_(_) =>
+
+    }
+    index := (index + 1);
+  }
+  return entries;
 }

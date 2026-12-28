@@ -38,7 +38,7 @@ export function totality(a: number[], b: number[]): boolean {
   return ab <= 0 || ba <= 0;
 }
 
-export function insertionOrderIndependence(a: number[], b: number[]): boolean {
+export function pairwiseRankWinnerDoesNotDependOnArgumentOrder(a: number[], b: number[]): boolean {
   //@ verify
   //@ ensures \result === true
   const ab = compareRanks(a, b);
@@ -49,7 +49,7 @@ export function insertionOrderIndependence(a: number[], b: number[]): boolean {
   return ab === 0 || aWins === !bWins;
 }
 
-export function tieBreaksByRegistrationOrder(a: number[], b: number[]): boolean {
+export function pairwiseRankTieLeavesWinnerToArgumentOrder(a: number[], b: number[]): boolean {
   //@ verify
   //@ ensures \result === true
   const ab = compareRanks(a, b);
