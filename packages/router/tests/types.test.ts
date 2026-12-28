@@ -23,6 +23,29 @@ describe("router types", () => {
     ).toThrow('Route name "notFound" is reserved for the not-found state');
   });
 
+  it("rejects percent signs in parameter names", () => {
+    expect(() =>
+      // @ts-expect-error param names must not contain %
+      matchRoute({ spaced: "/:a%20b" }, "/value"),
+    ).toThrow('Parameter names must not contain "%" in route "spaced": /:a%20b');
+    expect(() =>
+      // @ts-expect-error param names must not contain %
+      matchRoute({ pair: "/:left/:right%20name" }, "/a/b"),
+    ).toThrow('Parameter names must not contain "%" in route "pair": /:left/:right%20name');
+    expect(() =>
+      // @ts-expect-error param names must not contain %
+      matchRoute({ maybe: "/:a%20b?" }, "/value"),
+    ).toThrow('Parameter names must not contain "%" in route "maybe": /:a%20b?');
+    expect(() =>
+      // @ts-expect-error param names must not contain %
+      createRouterMachine({ spaced: "/:a%20b" }),
+    ).toThrow('Parameter names must not contain "%" in route "spaced": /:a%20b');
+    const spaced = matchRoute({ spaced: "/:a b" } as const, "/value");
+    expect(spaced.state === "spaced" ? spaced.value.params["a b"] : null).toBe("value");
+    const dynamic: Record<string, string> = { article: "/articles/:id" };
+    expect(matchRoute(dynamic, "/articles/42").state).toBe("article");
+  });
+
   it("narrows route values", () => {
     const snapshot = matchRoute(routes, "/articles/42");
 

@@ -6,6 +6,22 @@ type ParamName<Path extends string> = Path extends `${string}/:${infer Name}/${i
     ? Name
     : never;
 
+type HasPercentParam<Path extends string> =
+  string extends ParamName<Path>
+    ? false
+    : [Extract<ParamName<Path>, `${string}%${string}`>] extends [never]
+      ? false
+      : true;
+
+type ValidRoutePattern<Path extends string> =
+  HasPercentParam<Path> extends true
+    ? Path & { readonly "param names must not contain %": never }
+    : Path;
+
+export type ValidRoutes<R extends RouterRoutes> = {
+  readonly [K in keyof R]: ValidRoutePattern<R[K]>;
+} & { readonly notFound?: never };
+
 type RequiredParamName<Path extends string> = Exclude<ParamName<Path>, `${string}?`>;
 
 type OptionalParamName<Path extends string> =
@@ -142,7 +158,7 @@ function compileRoute(name: string, pattern: string): CompiledRoute {
     segment.startsWith(":")
       ? {
           kind: "param",
-          name: segment.slice(1),
+          name: decodeSegment(segment.slice(1)),
           optional: index >= canonical.length - optionalCount,
         }
       : { kind: "static", value: decodeSegment(segment) },
@@ -182,12 +198,23 @@ function compareRoutes(left: CompiledRoute, right: CompiledRoute): number {
   return compareRanks(left.ranks, right.ranks);
 }
 
+function assertNoPercentParam(name: string, pattern: string): void {
+  for (const segment of pathSegments(pattern)) {
+    if (segment.startsWith(":") && segment.includes("%")) {
+      throw new Error(`Parameter names must not contain "%" in route "${name}": ${pattern}`);
+    }
+  }
+}
+
 export function compileRoutes<R extends RouterRoutes>(routes: R): CompiledRoute[] {
   if (Object.hasOwn(routes, "notFound")) {
     throw new Error('Route name "notFound" is reserved for the not-found state');
   }
   return Object.keys(routes)
-    .map((name) => compileRoute(name, routes[name]))
+    .map((name) => {
+      assertNoPercentParam(name, routes[name]);
+      return compileRoute(name, routes[name]);
+    })
     .sort(compareRoutes);
 }
 
@@ -254,7 +281,7 @@ export function resolveRoute(
 }
 
 export function matchRoute<R extends RouterRoutes>(
-  routes: R & { readonly notFound?: never },
+  routes: R & ValidRoutes<R>,
   url: string,
 ): RouterSnapshot<R> {
   return resolveRoute(compileRoutes(routes), url, false) as RouterSnapshot<R>;
