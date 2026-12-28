@@ -203,10 +203,10 @@ describe("matchRoute", () => {
     expect(matchRoute(encoded, "/hello%20world").state).toBe("greeting");
     expect(matchRoute(encoded, "/price/100%25").state).toBe("price");
     expect(matchRoute(encoded, "/caf%C3%A9").state).toBe("cafe");
-    expect(matchRoute({ spaced: "/:a%20b" } as const, "/value").value.params).toEqual({
+    expect(matchRoute({ spaced: "/:a b" } as const, "/value").value.params).toEqual({
       "a b": "value",
     });
-    expect(matchRoute({ cafe: "/:caf%C3%A9" } as const, "/value").value.params).toEqual({
+    expect(matchRoute({ cafe: "/:café" } as const, "/value").value.params).toEqual({
       café: "value",
     });
   });
@@ -334,9 +334,22 @@ describe("matchRoute", () => {
 
 describe("compileRoutes", () => {
   it("compiles parameter segments with decoded names", () => {
-    expect(compileRoutes({ spaced: "/:a%20b" } as const)[0].segments).toEqual([
+    expect(compileRoutes({ spaced: "/:a b", cafe: "/:café" } as const)[0].segments).toEqual([
       { kind: "param", name: "a b", optional: false },
     ]);
+    expect(compileRoutes({ spaced: "/:a b", cafe: "/:café" } as const)[1].segments).toEqual([
+      { kind: "param", name: "café", optional: false },
+    ]);
+  });
+
+  it("rejects percent signs in parameter names at runtime", () => {
+    expect(() => compileRoutes({ spaced: "/:a%20b" } as const)).toThrow(
+      'Parameter names must not contain "%" in route "spaced": /:a%20b',
+    );
+    const dynamic: Record<string, string> = { spaced: "/:a%20b" };
+    expect(() => matchRoute(dynamic, "/value")).toThrow(
+      'Parameter names must not contain "%" in route "spaced": /:a%20b',
+    );
   });
 
   it("orders routes by rank and keeps registration order for complete ties", () => {
