@@ -2,7 +2,7 @@ reference:
   - vite-plus(contains vitest,vite,linter,formater,task runner,packer and builder) node_modules\vite-plus\docs\index.md
 
 ## Coding style
-Do not write any comment in `.ts` or `.tsx` expect `vite.config.ts`. if you are sure explain, Write as variable name, function name or logic structure.
+Do not write any comment in `.ts` or `.tsx` expect `vite.config.ts` and LemmaScript `//@` annotations. if you are sure explain, Write as variable name, function name or logic structure.
 You must pass coverage 100% tests.
 
 ## Git

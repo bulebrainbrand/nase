@@ -18,6 +18,7 @@
     "test": "vp test run --coverage",
     "test:watch": "vp test watch",
     "mutator": "vpx mutator",
+    "verify:lemmascript": "npx --yes --package=lemmascript@0.6.25 lsc check --backend=dafny",
     "dev:demo": "vp dev examples/demo",
     "build:demo": "vp build examples/demo"
   },
