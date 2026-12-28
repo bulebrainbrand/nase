@@ -367,10 +367,14 @@ describe("attachSession shell", () => {
       captured.push(listener);
     };
 
+    const removeInternalListener = vi.spyOn(AbortSignal.prototype, "removeEventListener");
     const detach = attachSession(() => () => {}, undefined, shellHooks({ register }));
     expect(captured[0].phase).toBe("attached");
     detach();
     expect(captured[0].phase).toBe("closed");
+    expect(removeInternalListener).toHaveBeenCalledTimes(1);
+    expect(removeInternalListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    removeInternalListener.mockRestore();
 
     const prepareFailure = new Error("prepare failed");
     expect(() =>

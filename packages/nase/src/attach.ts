@@ -104,101 +104,124 @@ export type AttachHooks<SnapshotType, PresentedType> = {
   release: (listener: AttachListener<SnapshotType>) => void;
 };
 
+const closedController = new AbortController();
+const noop = (): void => {};
+
+type AttachSessionState<SnapshotType> = {
+  phase: AttachPhase;
+  listener: AttachListener<SnapshotType> | null;
+  controller: AbortController;
+  releaseListener: () => void;
+};
+
+function setPhase<SnapshotType>(state: AttachSessionState<SnapshotType>, next: AttachPhase): void {
+  state.phase = next;
+  if (state.listener !== null) {
+    state.listener.phase = next;
+  }
+}
+
+function closeSession<SnapshotType>(state: AttachSessionState<SnapshotType>): void {
+  const closeDecision = decideAttach(state.phase, "closeRequested");
+  if (!closeDecision.release) {
+    return;
+  }
+  setPhase(state, closeDecision.phase);
+  try {
+    state.controller.abort();
+  } finally {
+    setPhase(state, decideAttach(state.phase, "releaseFinished").phase);
+    state.controller.signal.removeEventListener("abort", state.releaseListener);
+    state.listener = null;
+    state.releaseListener = noop;
+    state.controller = closedController;
+  }
+}
+
+function makeDetach<SnapshotType>(state: AttachSessionState<SnapshotType>): () => void {
+  return () => {
+    closeSession(state);
+  };
+}
+
 export function attachSession<SnapshotType, PresentedType>(
   user: (initial: PresentedType, signal: AbortSignal) => (snapshot: PresentedType) => void,
   externalSignal: AbortSignal | undefined,
   hooks: AttachHooks<SnapshotType, PresentedType>,
 ): () => void {
-  let phase: AttachPhase = "idle";
-  let listener: AttachListener<SnapshotType> | null = null;
-
-  const setPhase = (next: AttachPhase): void => {
-    phase = next;
-    if (listener !== null) {
-      listener.phase = next;
-    }
-  };
-
   if (externalSignal?.aborted) {
-    return () => {};
+    return noop;
   }
 
   const controller = new AbortController();
-
-  const close = (): void => {
-    const closeDecision = decideAttach(phase, "closeRequested");
-    if (!closeDecision.release) {
-      return;
-    }
-    setPhase(closeDecision.phase);
-    try {
-      controller.abort();
-    } finally {
-      setPhase(decideAttach(phase, "releaseFinished").phase);
-    }
+  const state: AttachSessionState<SnapshotType> = {
+    phase: "idle",
+    listener: null,
+    controller,
+    releaseListener: noop,
   };
+  const detach = makeDetach(state);
 
   const handleExternalAbort = (): void => {
-    close();
+    closeSession(state);
   };
   externalSignal?.addEventListener("abort", handleExternalAbort, { once: true });
-  controller.signal.addEventListener(
-    "abort",
-    () => {
-      try {
-        if (listener !== null) {
-          hooks.release(listener);
-        }
-      } finally {
-        externalSignal?.removeEventListener("abort", handleExternalAbort);
+  const releaseListener = (): void => {
+    try {
+      if (state.listener !== null) {
+        hooks.release(state.listener);
       }
-    },
-    { once: true },
-  );
+    } finally {
+      externalSignal?.removeEventListener("abort", handleExternalAbort);
+    }
+  };
+  state.releaseListener = releaseListener;
+  controller.signal.addEventListener("abort", releaseListener, { once: true });
 
-  setPhase(decideAttach(phase, "start").phase);
+  setPhase(state, decideAttach(state.phase, "start").phase);
   let initialSnapshot: SnapshotType;
   let update: (snapshot: PresentedType) => void;
   try {
     initialSnapshot = hooks.initial();
     update = user(hooks.present(initialSnapshot), controller.signal);
   } catch (error) {
-    close();
+    closeSession(state);
     throw error;
   }
 
-  const returnedDecision = decideAttach(phase, "userReturned");
+  const returnedDecision = decideAttach(state.phase, "userReturned");
   if (!returnedDecision.registerListener) {
-    return close;
+    return detach;
   }
-  setPhase(returnedDecision.phase);
-  listener = {
+  setPhase(state, returnedDecision.phase);
+  const listener: AttachListener<SnapshotType> = {
     update: (snapshot) => update(hooks.present(snapshot)),
     snapshot: initialSnapshot,
-    phase,
+    phase: state.phase,
   };
+  state.listener = listener;
 
   let firstSnapshot: SnapshotType;
   try {
     hooks.register(listener);
     firstSnapshot = hooks.prepare(listener);
   } catch (error) {
-    close();
+    closeSession(state);
     throw error;
   }
 
-  const preparedDecision = decideAttach(phase, "prepared");
+  const preparedDecision = decideAttach(state.phase, "prepared");
   if (!preparedDecision.callFirstUpdate) {
-    return close;
+    return detach;
   }
   listener.snapshot = firstSnapshot;
-  setPhase(preparedDecision.phase);
+  setPhase(state, preparedDecision.phase);
   try {
     update(hooks.present(firstSnapshot));
   } catch (error) {
-    close();
+    closeSession(state);
     throw error;
   }
-  setPhase(decideAttach(phase, "firstUpdateReturned").phase);
-  return close;
+  setPhase(state, decideAttach(state.phase, "firstUpdateReturned").phase);
+  return detach;
 }
