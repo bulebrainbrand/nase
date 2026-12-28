@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
-import { compareRanks, compileRoutes, matchRoute, selectRoute } from "../src/match";
+import {
+  compareRanks,
+  compileRoutes,
+  indexRoutes,
+  insertIndexedRoute,
+  isSortedAdjacent,
+  matchRoute,
+  selectRoute,
+  sortIndexedRoutes,
+} from "../src/match";
 
 const routes = {
   home: "/",
@@ -315,6 +324,25 @@ describe("matchRoute", () => {
       expect(Object.hasOwn(params, "__proto__")).toBe(true);
       expect(params.__proto__).toBe("value");
     }
+  });
+});
+
+describe("compileRoutes", () => {
+  it("orders routes by rank and keeps registration order for complete ties", () => {
+    const compiled = compileRoutes({
+      param: "/:left/b",
+      first: "/:a/b",
+      fixed: "/a/:right",
+      second: "/:c/b",
+    } as const);
+    expect(compiled.map((route) => route.name)).toEqual(["fixed", "param", "first", "second"]);
+    const indexed = indexRoutes(compiled);
+    expect(isSortedAdjacent(sortIndexedRoutes([...indexed].reverse()))).toBe(true);
+    expect(isSortedAdjacent([...indexed].reverse())).toBe(false);
+    expect(isSortedAdjacent([])).toBe(true);
+    expect(isSortedAdjacent(indexed.slice(0, 2))).toBe(true);
+    expect(isSortedAdjacent([indexed[1], indexed[1]])).toBe(true);
+    expect(insertIndexedRoute(indexed[1], [indexed[1]])).toEqual([indexed[1], indexed[1]]);
   });
 });
 

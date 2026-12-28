@@ -8,6 +8,8 @@ datatype RouteSegment = static_(value: string) | param(name: string, optional: b
 
 datatype CompiledRoute = CompiledRoute(name: string, segments: seq<RouteSegment>, ranks: seq<int>, optionalCount: int)
 
+datatype IndexedRoute = IndexedRoute(route: CompiledRoute, registrationIndex: int)
+
 datatype ParamEntry = ParamEntry(name: string, value: string)
 
 function isOptionalSegment(segment: string): bool
@@ -64,6 +66,78 @@ function compareRanks(left: seq<int>, right: seq<int>): (res: int)
   ensures ((res > 0) <==> ((exists i: nat :: ((((i < |left|) && (i < |right|)) && forall k: nat :: ((k < i) ==> (left[k] == right[k]))) && (left[i] < right[i]))) || ((forall k: nat :: ((k < |left|) ==> (k < |right|) ==> (left[k] == right[k]))) && (|left| < |right|))))
 {
   compareRanksAt(left, right, 0)
+}
+
+function compareIndexedRoutes(left: IndexedRoute, right: IndexedRoute): (res: int)
+  ensures ((compareRanks(left.route.ranks, right.route.ranks) != 0) ==> (res == compareRanks(left.route.ranks, right.route.ranks)))
+  ensures ((compareRanks(left.route.ranks, right.route.ranks) == 0) ==> (res == (left.registrationIndex - right.registrationIndex)))
+{
+  var byRanks := compareRanks(left.route.ranks, right.route.ranks);
+  if (byRanks != 0) then
+    byRanks
+  else
+    (left.registrationIndex - right.registrationIndex)
+}
+
+function isSortedAdjacent(routes: seq<IndexedRoute>): (res: bool)
+  ensures ((res == true) <==> forall k: nat :: (((k + 1) < |routes|) ==> (compareIndexedRoutes(routes[k], routes[(k + 1)]) <= 0)))
+  decreases |routes|
+{
+  ((|routes| < 2) || ((compareIndexedRoutes(routes[0], routes[1]) <= 0) && isSortedAdjacent(routes[1..])))
+}
+
+function insertIndexedRoute(route: IndexedRoute, sorted: seq<IndexedRoute>): (res: seq<IndexedRoute>)
+  ensures (|res| == (|sorted| + 1))
+  decreases |sorted|
+{
+  if (|sorted| == 0) then
+    [route]
+  else
+    if (compareIndexedRoutes(route, sorted[0]) <= 0) then
+      ([route] + sorted)
+    else
+      ([sorted[0]] + insertIndexedRoute(route, sorted[1..]))
+}
+
+function sortIndexedRoutes(routes: seq<IndexedRoute>): (res: seq<IndexedRoute>)
+  ensures (|res| == |routes|)
+  decreases |routes|
+{
+  if (|routes| == 0) then
+    []
+  else
+    insertIndexedRoute(routes[0], sortIndexedRoutes(routes[1..]))
+}
+
+function indexRoutesFrom(routes: seq<CompiledRoute>, index: int): (res: seq<IndexedRoute>)
+  requires (0 <= index)
+  requires (index <= |routes|)
+  ensures (|res| == (|routes| - index))
+  ensures forall k: nat :: ((k < |res|) ==> ((res[k].route == routes[(index + k)]) && (res[k].registrationIndex == (index + k))))
+  decreases (|routes| - index)
+{
+  if (index == |routes|) then
+    []
+  else
+    ([IndexedRoute(routes[index], index)] + indexRoutesFrom(routes, (index + 1)))
+}
+
+function indexRoutes(routes: seq<CompiledRoute>): (res: seq<IndexedRoute>)
+  ensures (|res| == |routes|)
+  ensures forall k: nat :: ((k < |routes|) ==> ((res[k].route == routes[k]) && (res[k].registrationIndex == k)))
+{
+  indexRoutesFrom(routes, 0)
+}
+
+function unindexRoutes(indexed: seq<IndexedRoute>): (res: seq<CompiledRoute>)
+  ensures (|res| == |indexed|)
+  ensures forall k: nat :: ((k < |indexed|) ==> (res[k] == indexed[k].route))
+  decreases |indexed|
+{
+  if (|indexed| == 0) then
+    []
+  else
+    ([indexed[0].route] + unindexRoutes(indexed[1..]))
 }
 
 function matchesSegmentsFrom(route: CompiledRoute, segments: seq<string>, index: int): (res: bool)

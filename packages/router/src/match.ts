@@ -267,17 +267,96 @@ export function compareRanks(left: readonly number[], right: readonly number[]):
   return compareRanksAt(left, right, 0);
 }
 
-function compareRoutes(left: CompiledRoute, right: CompiledRoute): number {
-  return compareRanks(left.ranks, right.ranks);
+export type IndexedRoute = {
+  readonly route: CompiledRoute;
+  readonly registrationIndex: number;
+};
+
+//@ pure
+//@ inline-ensures
+export function compareIndexedRoutes(left: IndexedRoute, right: IndexedRoute): number {
+  //@ verify
+  //@ ensures compareRanks(left.route.ranks, right.route.ranks) !== 0 ==> \result === compareRanks(left.route.ranks, right.route.ranks)
+  //@ ensures compareRanks(left.route.ranks, right.route.ranks) === 0 ==> \result === left.registrationIndex - right.registrationIndex
+  const byRanks = compareRanks(left.route.ranks, right.route.ranks);
+  return byRanks !== 0 ? byRanks : left.registrationIndex - right.registrationIndex;
+}
+
+//@ pure
+//@ inline-ensures
+export function isSortedAdjacent(routes: readonly IndexedRoute[]): boolean {
+  //@ verify
+  //@ decreases routes.length
+  //@ ensures \result === true <==> forall(k: nat, k + 1 < routes.length ==> compareIndexedRoutes(routes[k], routes[k + 1]) <= 0)
+  if (routes.length < 2) return true;
+  return compareIndexedRoutes(routes[0], routes[1]) <= 0 && isSortedAdjacent(routes.slice(1));
+}
+
+//@ pure
+//@ inline-ensures
+export function insertIndexedRoute(
+  route: IndexedRoute,
+  sorted: readonly IndexedRoute[],
+): IndexedRoute[] {
+  //@ verify
+  //@ decreases sorted.length
+  //@ ensures \result.length === sorted.length + 1
+  if (sorted.length === 0) return [route];
+  if (compareIndexedRoutes(route, sorted[0]) <= 0) return [route, ...sorted];
+  return [sorted[0], ...insertIndexedRoute(route, sorted.slice(1))];
+}
+
+//@ pure
+//@ inline-ensures
+export function sortIndexedRoutes(routes: readonly IndexedRoute[]): IndexedRoute[] {
+  //@ verify
+  //@ decreases routes.length
+  //@ ensures \result.length === routes.length
+  if (routes.length === 0) return [];
+  return insertIndexedRoute(routes[0], sortIndexedRoutes(routes.slice(1)));
+}
+
+//@ pure
+//@ inline-ensures
+export function indexRoutesFrom(routes: readonly CompiledRoute[], index: number): IndexedRoute[] {
+  //@ verify
+  //@ requires 0 <= index && index <= routes.length
+  //@ decreases routes.length - index
+  //@ ensures \result.length === routes.length - index
+  //@ ensures forall(k: nat, k < \result.length ==> \result[k].route === routes[index + k] && \result[k].registrationIndex === index + k)
+  if (index === routes.length) return [];
+  return [
+    { route: routes[index], registrationIndex: index },
+    ...indexRoutesFrom(routes, index + 1),
+  ];
+}
+
+//@ pure
+//@ inline-ensures
+export function indexRoutes(routes: readonly CompiledRoute[]): IndexedRoute[] {
+  //@ verify
+  //@ ensures \result.length === routes.length
+  //@ ensures forall(k: nat, k < routes.length ==> \result[k].route === routes[k] && \result[k].registrationIndex === k)
+  return indexRoutesFrom(routes, 0);
+}
+
+//@ pure
+//@ inline-ensures
+export function unindexRoutes(indexed: readonly IndexedRoute[]): CompiledRoute[] {
+  //@ verify
+  //@ decreases indexed.length
+  //@ ensures \result.length === indexed.length
+  //@ ensures forall(k: nat, k < indexed.length ==> \result[k] === indexed[k].route)
+  if (indexed.length === 0) return [];
+  return [indexed[0].route, ...unindexRoutes(indexed.slice(1))];
 }
 
 export function compileRoutes<R extends RouterRoutes>(routes: R): CompiledRoute[] {
   if (Object.hasOwn(routes, "notFound")) {
     throw new Error('Route name "notFound" is reserved for the not-found state');
   }
-  return Object.keys(routes)
-    .map((name) => compileRoute(name, routes[name]))
-    .sort(compareRoutes);
+  const compiled = Object.keys(routes).map((name) => compileRoute(name, routes[name]));
+  return unindexRoutes(sortIndexedRoutes(indexRoutes(compiled)));
 }
 
 //@ pure

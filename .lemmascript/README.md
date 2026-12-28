@@ -41,6 +41,8 @@ npx --yes --package=lemmascript@0.6.25 lsc regen --backend=dafny <file.ts>
 - `matchesSegments` の健全性・完全性（長さ範囲と static segment 全一致と同値）
 - `selectRoute` が、与えられた compiled route 列の中でマッチする最小 rank の route を選び、完全同点では列の中で最も早いものを選ぶこと
 - compiled route 列を置換しても、勝者の rank と「マッチなし」は変わらず、最小 rank のマッチが一意なら勝者そのものも変わらないこと（`match.dfy` の Dafny 補題）
+- 登録順を付けた insertion sort が入力の置換であり、rank 昇順・完全同点では登録順に並ぶこと。`Array.sort` の安定性には依存しない
+- 登録順の異なる2つの compiled route 列（route の集合が同じ）について、compile 後の勝者の rank と「マッチなし」は変わらず、最小 rank のマッチが一意なら勝者そのものも変わらないこと。完全同点では compile 後の列で最も早い route が勝ち、その列では同点 route が登録順に並ぶ
 
 証明外:
 

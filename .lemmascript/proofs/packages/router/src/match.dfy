@@ -8,6 +8,8 @@ datatype RouteSegment = static_(value: string) | param(name: string, optional: b
 
 datatype CompiledRoute = CompiledRoute(name: string, segments: seq<RouteSegment>, ranks: seq<int>, optionalCount: int)
 
+datatype IndexedRoute = IndexedRoute(route: CompiledRoute, registrationIndex: int)
+
 datatype ParamEntry = ParamEntry(name: string, value: string)
 
 function isOptionalSegment(segment: string): bool
@@ -64,6 +66,78 @@ function compareRanks(left: seq<int>, right: seq<int>): (res: int)
   ensures ((res > 0) <==> ((exists i: nat :: ((((i < |left|) && (i < |right|)) && forall k: nat :: ((k < i) ==> (left[k] == right[k]))) && (left[i] < right[i]))) || ((forall k: nat :: ((k < |left|) ==> (k < |right|) ==> (left[k] == right[k]))) && (|left| < |right|))))
 {
   compareRanksAt(left, right, 0)
+}
+
+function compareIndexedRoutes(left: IndexedRoute, right: IndexedRoute): (res: int)
+  ensures ((compareRanks(left.route.ranks, right.route.ranks) != 0) ==> (res == compareRanks(left.route.ranks, right.route.ranks)))
+  ensures ((compareRanks(left.route.ranks, right.route.ranks) == 0) ==> (res == (left.registrationIndex - right.registrationIndex)))
+{
+  var byRanks := compareRanks(left.route.ranks, right.route.ranks);
+  if (byRanks != 0) then
+    byRanks
+  else
+    (left.registrationIndex - right.registrationIndex)
+}
+
+function isSortedAdjacent(routes: seq<IndexedRoute>): (res: bool)
+  ensures ((res == true) <==> forall k: nat :: (((k + 1) < |routes|) ==> (compareIndexedRoutes(routes[k], routes[(k + 1)]) <= 0)))
+  decreases |routes|
+{
+  ((|routes| < 2) || ((compareIndexedRoutes(routes[0], routes[1]) <= 0) && isSortedAdjacent(routes[1..])))
+}
+
+function insertIndexedRoute(route: IndexedRoute, sorted: seq<IndexedRoute>): (res: seq<IndexedRoute>)
+  ensures (|res| == (|sorted| + 1))
+  decreases |sorted|
+{
+  if (|sorted| == 0) then
+    [route]
+  else
+    if (compareIndexedRoutes(route, sorted[0]) <= 0) then
+      ([route] + sorted)
+    else
+      ([sorted[0]] + insertIndexedRoute(route, sorted[1..]))
+}
+
+function sortIndexedRoutes(routes: seq<IndexedRoute>): (res: seq<IndexedRoute>)
+  ensures (|res| == |routes|)
+  decreases |routes|
+{
+  if (|routes| == 0) then
+    []
+  else
+    insertIndexedRoute(routes[0], sortIndexedRoutes(routes[1..]))
+}
+
+function indexRoutesFrom(routes: seq<CompiledRoute>, index: int): (res: seq<IndexedRoute>)
+  requires (0 <= index)
+  requires (index <= |routes|)
+  ensures (|res| == (|routes| - index))
+  ensures forall k: nat :: ((k < |res|) ==> ((res[k].route == routes[(index + k)]) && (res[k].registrationIndex == (index + k))))
+  decreases (|routes| - index)
+{
+  if (index == |routes|) then
+    []
+  else
+    ([IndexedRoute(routes[index], index)] + indexRoutesFrom(routes, (index + 1)))
+}
+
+function indexRoutes(routes: seq<CompiledRoute>): (res: seq<IndexedRoute>)
+  ensures (|res| == |routes|)
+  ensures forall k: nat :: ((k < |routes|) ==> ((res[k].route == routes[k]) && (res[k].registrationIndex == k)))
+{
+  indexRoutesFrom(routes, 0)
+}
+
+function unindexRoutes(indexed: seq<IndexedRoute>): (res: seq<CompiledRoute>)
+  ensures (|res| == |indexed|)
+  ensures forall k: nat :: ((k < |indexed|) ==> (res[k] == indexed[k].route))
+  decreases |indexed|
+{
+  if (|indexed| == 0) then
+    []
+  else
+    ([indexed[0].route] + unindexRoutes(indexed[1..]))
 }
 
 function matchesSegmentsFrom(route: CompiledRoute, segments: seq<string>, index: int): (res: bool)
@@ -371,4 +445,294 @@ lemma SelectRoutePermutationUniqueWinner(
     CompareRanksAntisymmetry(winner.ranks, winnerB.ranks);
     assert false;
   }
+}
+
+lemma CompareRanksTransitivity(a: seq<int>, b: seq<int>, c: seq<int>)
+  requires compareRanks(a, b) <= 0
+  requires compareRanks(b, c) <= 0
+  ensures compareRanks(a, c) <= 0
+{
+}
+
+lemma CompareIndexedRoutesTransitivity(a: IndexedRoute, b: IndexedRoute, c: IndexedRoute)
+  requires compareIndexedRoutes(a, b) <= 0
+  requires compareIndexedRoutes(b, c) <= 0
+  ensures compareIndexedRoutes(a, c) <= 0
+{
+  CompareRanksTransitivity(a.route.ranks, b.route.ranks, c.route.ranks);
+  CompareRanksAntisymmetry(a.route.ranks, c.route.ranks);
+}
+
+lemma CompareIndexedRoutesTotality(a: IndexedRoute, b: IndexedRoute)
+  ensures compareIndexedRoutes(a, b) <= 0 || compareIndexedRoutes(b, a) <= 0
+{
+  CompareRanksAntisymmetry(a.route.ranks, b.route.ranks);
+}
+
+predicate IndexedRoutePerm(a: seq<IndexedRoute>, b: seq<IndexedRoute>)
+{
+  multiset(a) == multiset(b)
+}
+
+lemma InsertIndexedRoutePerm(route: IndexedRoute, sorted: seq<IndexedRoute>)
+  ensures IndexedRoutePerm(insertIndexedRoute(route, sorted), sorted + [route])
+  decreases |sorted|
+{
+  if |sorted| == 0 {
+  } else if compareIndexedRoutes(route, sorted[0]) <= 0 {
+  } else {
+    InsertIndexedRoutePerm(route, sorted[1..]);
+    assert sorted == [sorted[0]] + sorted[1..];
+  }
+}
+
+lemma InsertIndexedRouteHead(route: IndexedRoute, sorted: seq<IndexedRoute>)
+  ensures |insertIndexedRoute(route, sorted)| > 0
+  ensures insertIndexedRoute(route, sorted)[0] == route ||
+    (|sorted| > 0 && insertIndexedRoute(route, sorted)[0] == sorted[0])
+  decreases |sorted|
+{
+}
+
+lemma InsertIndexedRouteSorted(route: IndexedRoute, sorted: seq<IndexedRoute>)
+  requires isSortedAdjacent(sorted)
+  ensures isSortedAdjacent(insertIndexedRoute(route, sorted))
+  decreases |sorted|
+{
+  if |sorted| == 0 {
+  } else if compareIndexedRoutes(route, sorted[0]) <= 0 {
+  } else {
+    assert isSortedAdjacent(sorted[1..]);
+    InsertIndexedRouteSorted(route, sorted[1..]);
+    InsertIndexedRouteHead(route, sorted[1..]);
+    CompareIndexedRoutesTotality(sorted[0], route);
+    if |sorted| > 1 {
+      assert compareIndexedRoutes(sorted[0], sorted[1]) <= 0;
+    }
+  }
+}
+
+lemma SortIndexedRoutesPerm(routes: seq<IndexedRoute>)
+  ensures IndexedRoutePerm(sortIndexedRoutes(routes), routes)
+  decreases |routes|
+{
+  if |routes| == 0 {
+  } else {
+    SortIndexedRoutesPerm(routes[1..]);
+    InsertIndexedRoutePerm(routes[0], sortIndexedRoutes(routes[1..]));
+    assert routes == [routes[0]] + routes[1..];
+  }
+}
+
+lemma SortIndexedRoutesSorted(routes: seq<IndexedRoute>)
+  ensures isSortedAdjacent(sortIndexedRoutes(routes))
+  decreases |routes|
+{
+  if |routes| == 0 {
+  } else {
+    SortIndexedRoutesSorted(routes[1..]);
+    InsertIndexedRouteSorted(routes[0], sortIndexedRoutes(routes[1..]));
+  }
+}
+
+lemma SortedAdjacentPairwise(routes: seq<IndexedRoute>, i: nat, j: nat)
+  requires isSortedAdjacent(routes)
+  requires i < j < |routes|
+  ensures compareIndexedRoutes(routes[i], routes[j]) <= 0
+  decreases j - i
+{
+  if j == i + 1 {
+    assert compareIndexedRoutes(routes[i], routes[i + 1]) <= 0;
+  } else {
+    SortedAdjacentPairwise(routes, i, j - 1);
+    assert compareIndexedRoutes(routes[j - 1], routes[j]) <= 0;
+    CompareIndexedRoutesTransitivity(routes[i], routes[j - 1], routes[j]);
+  }
+}
+
+lemma IndexedRoutePermMembership(
+  a: seq<IndexedRoute>,
+  b: seq<IndexedRoute>,
+  route: IndexedRoute
+)
+  requires IndexedRoutePerm(a, b)
+  ensures route in a <==> route in b
+{
+  assert multiset(a)[route] == multiset(b)[route];
+  assert (route in a) == (multiset(a)[route] > 0);
+  assert (route in b) == (multiset(b)[route] > 0);
+}
+
+lemma CompileOrderSameRoutes(routes: seq<CompiledRoute>, route: CompiledRoute)
+  ensures route in unindexRoutes(sortIndexedRoutes(indexRoutes(routes))) <==>
+    route in routes
+{
+  var indexed := indexRoutes(routes);
+  var sorted := sortIndexedRoutes(indexed);
+  var compiled := unindexRoutes(sorted);
+  SortIndexedRoutesPerm(indexed);
+  if route in compiled {
+    var i :| 0 <= i < |compiled| && compiled[i] == route;
+    assert sorted[i].route == route;
+    assert sorted[i] in sorted;
+    IndexedRoutePermMembership(sorted, indexed, sorted[i]);
+    assert sorted[i] in indexed;
+    var j :| 0 <= j < |indexed| && indexed[j] == sorted[i];
+    assert indexed[j].route == routes[j];
+    assert routes[j] == route;
+    assert route in routes;
+  }
+  if route in routes {
+    var j :| 0 <= j < |routes| && routes[j] == route;
+    assert indexed[j].route == route;
+    assert indexed[j] in indexed;
+    IndexedRoutePermMembership(sorted, indexed, indexed[j]);
+    assert indexed[j] in sorted;
+    var i :| 0 <= i < |sorted| && sorted[i] == indexed[j];
+    assert compiled[i] == route;
+    assert route in compiled;
+  }
+}
+
+ghost predicate SameCompiledRoutes(a: seq<CompiledRoute>, b: seq<CompiledRoute>)
+{
+  forall route: CompiledRoute :: route in a <==> route in b
+}
+
+lemma SelectRouteSameRoutesRank(
+  a: seq<CompiledRoute>,
+  b: seq<CompiledRoute>,
+  segments: seq<string>
+)
+  requires SameCompiledRoutes(a, b)
+  ensures selectRoute(a, segments).None? == selectRoute(b, segments).None?
+  ensures selectRoute(a, segments).Some? && selectRoute(b, segments).Some? ==>
+    compareRanks(selectRoute(a, segments).value.ranks, selectRoute(b, segments).value.ranks) == 0
+{
+  if selectRoute(a, segments).Some? {
+    var winnerA := selectRoute(a, segments).value;
+    assert winnerA in a;
+    assert winnerA in b;
+    assert exists k: nat :: k < |b| && b[k] == winnerA;
+  }
+  if selectRoute(b, segments).Some? {
+    var winnerB := selectRoute(b, segments).value;
+    assert winnerB in b;
+    assert winnerB in a;
+    assert exists k: nat :: k < |a| && a[k] == winnerB;
+  }
+  if selectRoute(a, segments).Some? && selectRoute(b, segments).Some? {
+    CompareRanksAntisymmetry(
+      selectRoute(a, segments).value.ranks,
+      selectRoute(b, segments).value.ranks
+    );
+  }
+}
+
+lemma SelectRouteSameRoutesUniqueWinner(
+  a: seq<CompiledRoute>,
+  b: seq<CompiledRoute>,
+  segments: seq<string>,
+  winner: CompiledRoute
+)
+  requires SameCompiledRoutes(a, b)
+  requires selectRoute(a, segments) == Some(winner)
+  requires forall route: CompiledRoute ::
+    route in a && matchesSegments(route, segments) && route != winner ==>
+      compareRanks(winner.ranks, route.ranks) < 0
+  ensures selectRoute(b, segments) == Some(winner)
+{
+  SelectRouteSameRoutesRank(a, b, segments);
+  assert winner in a;
+  assert winner in b;
+  assert matchesSegments(winner, segments);
+  var winnerB := selectRoute(b, segments).value;
+  assert winnerB in b;
+  assert winnerB in a;
+  assert matchesSegments(winnerB, segments);
+  if winnerB != winner {
+    assert compareRanks(winner.ranks, winnerB.ranks) < 0;
+    assert compareRanks(winnerB.ranks, winner.ranks) <= 0;
+    CompareRanksAntisymmetry(winner.ranks, winnerB.ranks);
+    assert false;
+  }
+}
+
+lemma CompileOrderSorted(routes: seq<CompiledRoute>, i: nat, j: nat)
+  requires i < j < |routes|
+  ensures compareRanks(
+    unindexRoutes(sortIndexedRoutes(indexRoutes(routes)))[i].ranks,
+    unindexRoutes(sortIndexedRoutes(indexRoutes(routes)))[j].ranks
+  ) <= 0
+{
+  var sorted := sortIndexedRoutes(indexRoutes(routes));
+  SortIndexedRoutesSorted(indexRoutes(routes));
+  SortedAdjacentPairwise(sorted, i, j);
+}
+
+lemma WinnerIndependentOfRegistrationOrder(
+  a: seq<CompiledRoute>,
+  b: seq<CompiledRoute>,
+  segments: seq<string>
+)
+  requires SameCompiledRoutes(a, b)
+  ensures selectRoute(unindexRoutes(sortIndexedRoutes(indexRoutes(a))), segments).None? ==
+    selectRoute(unindexRoutes(sortIndexedRoutes(indexRoutes(b))), segments).None?
+  ensures (selectRoute(unindexRoutes(sortIndexedRoutes(indexRoutes(a))), segments).Some? &&
+      selectRoute(unindexRoutes(sortIndexedRoutes(indexRoutes(b))), segments).Some?) ==>
+    compareRanks(
+      selectRoute(unindexRoutes(sortIndexedRoutes(indexRoutes(a))), segments).value.ranks,
+      selectRoute(unindexRoutes(sortIndexedRoutes(indexRoutes(b))), segments).value.ranks
+    ) == 0
+{
+  var compiledA := unindexRoutes(sortIndexedRoutes(indexRoutes(a)));
+  var compiledB := unindexRoutes(sortIndexedRoutes(indexRoutes(b)));
+  assert SameCompiledRoutes(compiledA, compiledB) by {
+    forall route: CompiledRoute
+      ensures route in compiledA <==> route in compiledB
+    {
+      CompileOrderSameRoutes(a, route);
+      CompileOrderSameRoutes(b, route);
+    }
+  }
+  SelectRouteSameRoutesRank(compiledA, compiledB, segments);
+}
+
+lemma UniqueWinnerIndependentOfRegistrationOrder(
+  a: seq<CompiledRoute>,
+  b: seq<CompiledRoute>,
+  segments: seq<string>,
+  winner: CompiledRoute
+)
+  requires SameCompiledRoutes(a, b)
+  requires selectRoute(unindexRoutes(sortIndexedRoutes(indexRoutes(a))), segments) ==
+    Some(winner)
+  requires forall route: CompiledRoute ::
+    route in a && matchesSegments(route, segments) && route != winner ==>
+      compareRanks(winner.ranks, route.ranks) < 0
+  ensures selectRoute(unindexRoutes(sortIndexedRoutes(indexRoutes(b))), segments) ==
+    Some(winner)
+{
+  var compiledA := unindexRoutes(sortIndexedRoutes(indexRoutes(a)));
+  var compiledB := unindexRoutes(sortIndexedRoutes(indexRoutes(b)));
+  assert SameCompiledRoutes(compiledA, compiledB) by {
+    forall route: CompiledRoute
+      ensures route in compiledA <==> route in compiledB
+    {
+      CompileOrderSameRoutes(a, route);
+      CompileOrderSameRoutes(b, route);
+    }
+  }
+  assert forall route: CompiledRoute ::
+    route in compiledA && matchesSegments(route, segments) && route != winner ==>
+      compareRanks(winner.ranks, route.ranks) < 0
+  by {
+    forall route: CompiledRoute
+      ensures route in compiledA && matchesSegments(route, segments) && route != winner ==>
+        compareRanks(winner.ranks, route.ranks) < 0
+    {
+      CompileOrderSameRoutes(a, route);
+    }
+  }
+  SelectRouteSameRoutesUniqueWinner(compiledA, compiledB, segments, winner);
 }
