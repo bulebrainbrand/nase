@@ -332,6 +332,26 @@ function paramsFromEntries(entries: readonly ParamEntry[]): Record<string, strin
   return params;
 }
 
+export function firstMatchIndex(
+  compiled: readonly CompiledRoute[],
+  segments: readonly string[],
+): number {
+  //@ verify
+  //@ requires forall(i: nat, i < compiled.length ==> forall(j: nat, i < j && j < compiled.length ==> (exists(p: nat, p < compiled[i].ranks.length && p < compiled[j].ranks.length && forall(q: nat, q < p ==> compiled[i].ranks[q] === compiled[j].ranks[q]) && compiled[i].ranks[p] > compiled[j].ranks[p]) || (forall(q: nat, q < compiled[i].ranks.length && q < compiled[j].ranks.length ==> compiled[i].ranks[q] === compiled[j].ranks[q]) && compiled[i].ranks.length >= compiled[j].ranks.length))))
+  //@ ensures \result === -1 <==> forall(k: nat, k < compiled.length ==> !(segments.length <= compiled[k].segments.length && segments.length >= compiled[k].segments.length - compiled[k].optionalCount && forall(j: nat, j < segments.length && compiled[k].segments[j].kind === "static" ==> compiled[k].segments[j].value === segments[j])))
+  //@ ensures \result >= 0 ==> \result < compiled.length && (segments.length <= compiled[\result].segments.length && segments.length >= compiled[\result].segments.length - compiled[\result].optionalCount && forall(j: nat, j < segments.length && compiled[\result].segments[j].kind === "static" ==> compiled[\result].segments[j].value === segments[j])) && forall(k: nat, k < \result ==> !(segments.length <= compiled[k].segments.length && segments.length >= compiled[k].segments.length - compiled[k].optionalCount && forall(j: nat, j < segments.length && compiled[k].segments[j].kind === "static" ==> compiled[k].segments[j].value === segments[j])))
+  //@ ensures \result >= 0 ==> forall(k: nat, k < compiled.length && (segments.length <= compiled[k].segments.length && segments.length >= compiled[k].segments.length - compiled[k].optionalCount && forall(j: nat, j < segments.length && compiled[k].segments[j].kind === "static" ==> compiled[k].segments[j].value === segments[j])) ==> (exists(p: nat, p < compiled[\result].ranks.length && p < compiled[k].ranks.length && forall(q: nat, q < p ==> compiled[\result].ranks[q] === compiled[k].ranks[q]) && compiled[\result].ranks[p] > compiled[k].ranks[p]) || (forall(q: nat, q < compiled[\result].ranks.length && q < compiled[k].ranks.length ==> compiled[\result].ranks[q] === compiled[k].ranks[q]) && compiled[\result].ranks.length >= compiled[k].ranks.length)))
+  for (let index = 0; index < compiled.length; index += 1) {
+    //@ invariant 0 <= index && index <= compiled.length
+    //@ invariant forall(k: nat, k < index ==> !(segments.length <= compiled[k].segments.length && segments.length >= compiled[k].segments.length - compiled[k].optionalCount && forall(j: nat, j < segments.length && compiled[k].segments[j].kind === "static" ==> compiled[k].segments[j].value === segments[j])))
+    //@ decreases compiled.length - index
+    if (matchesSegments(compiled[index], segments)) {
+      return index;
+    }
+  }
+  return -1;
+}
+
 export function resolveRoute(
   compiled: readonly CompiledRoute[],
   url: string,
@@ -340,20 +360,20 @@ export function resolveRoute(
   const parsed = parseUrl(url);
   const normalizedUrl = `${parsed.path}${parsed.search}${parsed.hash}`;
   const segments = pathSegments(parsed.path).map(decodeSegment);
-  for (const route of compiled) {
-    if (matchesSegments(route, segments)) {
-      return {
-        state: route.name,
-        value: {
-          url: normalizedUrl,
-          path: parsed.path,
-          params: paramsFromEntries(paramEntries(route, segments)),
-          query: parsed.query,
-          hash: parsed.hash,
-          replace,
-        },
-      };
-    }
+  const winnerIndex = firstMatchIndex(compiled, segments);
+  if (winnerIndex >= 0) {
+    const route = compiled[winnerIndex];
+    return {
+      state: route.name,
+      value: {
+        url: normalizedUrl,
+        path: parsed.path,
+        params: paramsFromEntries(paramEntries(route, segments)),
+        query: parsed.query,
+        hash: parsed.hash,
+        replace,
+      },
+    };
   }
   return {
     state: "notFound",

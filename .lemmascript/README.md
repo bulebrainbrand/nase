@@ -40,12 +40,13 @@ npx --yes --package=lemmascript@0.6.25 lsc regen --backend=dafny <file.ts>
 - rank 列比較の特徴付けと全順序性
 - `matchesSegments` の健全性・完全性（長さ範囲と static segment 全一致と同値）
 - `paramEntries` が param segment を位置の昇順にちょうど列挙すること（各 entry の `position` が対応する segment を指し、param segment はすべて現れる）
+- `firstMatchIndex` が先頭から走査して最初にマッチする route の index を返し、マッチがなければ `-1` を返すこと。compiled route 列が pairwise に rank 昇順であるという前提の下では、その勝者はマッチする route の中で最小 rank であり、完全同点では列の中で最も早いものになる
 
 証明外:
 
 - WHATWG URL による canonical 化、percent decode 本体、query / hash の解釈
 - pattern 文字列から canonical segment 列までの変換そのもの。optional が末尾制約を満たすことの検査も含む
-- compiled route 列の並び順と勝者選択。現時点では `Array.sort` の安定性と先頭マッチ走査に依存し、テストで固定する
+- compiled route 列が pairwise に rank 昇順であることの discharge。現時点では `Array.sort` の安定性に依存し、テストで固定する
 - `Object.keys(routes)` の順序。登録順はこの順序として定義し、整数風 route 名では定義順とずれる（`design.md` 4.6 節）
 - params オブジェクトの構築。param entries から null-prototype オブジェクトへの代入はテストで固定する
 - Vue Router との等価性。rank の意図そのものは証明の前提であり、証明は意図への適合を示す
