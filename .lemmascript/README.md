@@ -30,7 +30,7 @@ npx --yes --package=lemmascript@0.6.25 lsc regen --backend=dafny <file.ts>
 
 ## router 証明の範囲
 
-`packages/router/src/match.ts` の証明は、canonical 化済み segment 列から先を対象にする。実行時はループと `Array.sort` のままにし、証明のために再帰化・全走査・自前 sort へは寄せない。
+`packages/router/src/match.ts` の証明は、canonical 化済み segment 列から先を対象にする。実行時はループと `Array.sort` のままにし、証明のために再帰化・全走査・自前 sort へは寄せない。`compareRanks` のようなループ関数は LemmaScript では method になるため、性質は述語を展開した形で契約に書き、`match.dfy` 側の手書き補題では展開述語（`RankLt` / `RankEq` / `RankLeq` / `Matches` / `IndexedLeq`）として名前を付け直して合成する。
 
 証明内:
 
@@ -41,14 +41,21 @@ npx --yes --package=lemmascript@0.6.25 lsc regen --backend=dafny <file.ts>
 - `matchesSegments` の健全性・完全性（長さ範囲と static segment 全一致と同値）
 - `paramEntries` が param segment を位置の昇順にちょうど列挙すること（各 entry の `position` が対応する segment を指し、param segment はすべて現れる）
 - `firstMatchIndex` が先頭から走査して最初にマッチする route の index を返し、マッチがなければ `-1` を返すこと。compiled route 列が pairwise に rank 昇順であるという前提の下では、その勝者はマッチする route の中で最小 rank であり、完全同点では列の中で最も早いものになる
+- `compareIndexedRoutes` が rank で比較し、完全同点でのみ登録 index の差で比較すること
+- `indexRoutes` / `unindexRoutes` が登録 index の付与・除去をちょうど行うこと
+- compile 後の route 集合が登録列の route 集合と一致し、compile 後の列が pairwise に rank 昇順であること（`match.dfy` の `CompileOrder`）。隣接順序から pairwise への拡張は推移性補題による
+- 登録順の異なる2つの route 列（route の集合が同じ）について、compile 後の勝者の rank と「マッチなし」は変わらず、最小 rank のマッチが一意なら勝者そのものも変わらないこと（`WinnerIndependentOfRegistrationOrder` / `UniqueWinnerIndependentOfRegistrationOrder`）
+- 完全同点では、勝者の登録 index が、同点でマッチする他の route の登録 index 以下であり、route が異なれば真に小さいこと（`CompleteTieWinnerEarliestRegistration`）
+
+`Array.sort` への前提は `sortIndexedRoutes` の `//@ extern` 契約に置く。長さ保存、membership 両方向（入力の各要素が出力に現れ、出力の各要素が入力に現れる）、隣接ソート済みを書く。隣接ソート済みは「出力で隣り合う任意の2要素 x, y について x が y 以下」という形で書く。index k と k+1 を使った展開形を axiom 関数の `ensures` に書くと Dafny 4.11.0 が内部エラーで落ちるためである。`match.dfy` の `SortIndexedRoutesAdjacentSorted` 補題がこの前提を index 形に直す。これは前提であり、結論（勝者の性質）は前提に含めていない。前提の正当化は ECMAScript 仕様の `Array.prototype.sort` の保証範囲である。すなわち、比較関数が一貫した全順序を与える場合に、出力は入力の置換であり、比較関数に関してソート済みになる。比較関数 `compareIndexedRoutes` が全順序であることは、rank 比較の全順序性と完全同点時の登録 index 比較から従う。membership 両方向は置換より弱い前提であり、証明はその弱い前提から結論を出している。`Array.sort` の安定性自体は仮定しない。完全同点の順序は登録 index を比較関数に入れることで決める。
 
 証明外:
 
 - WHATWG URL による canonical 化、percent decode 本体、query / hash の解釈
 - pattern 文字列から canonical segment 列までの変換そのもの。optional が末尾制約を満たすことの検査も含む
-- compiled route 列が pairwise に rank 昇順であることの discharge。現時点では `Array.sort` の安定性に依存し、テストで固定する
 - `Object.keys(routes)` の順序。登録順はこの順序として定義し、整数風 route 名では定義順とずれる（`design.md` 4.6 節）
 - params オブジェクトの構築。param entries から null-prototype オブジェクトへの代入はテストで固定する
 - Vue Router との等価性。rank の意図そのものは証明の前提であり、証明は意図への適合を示す
+- LemmaScript の整数モデルと翻訳系への信頼。rank は 0..2 と長さ差だけなので浮動小数点誤差は現実的でないが、証明は整数モデルに対するもの
 
-`.lemmascript/router-ranking.ts` は rank 列のペアに対する性質だけを述べる。router 全体の勝者に関する主張は今後の段で `match.ts` の契約と `match.dfy` の補題が担う。
+`.lemmascript/router-ranking.ts` は rank 列のペアに対する性質だけを述べる。router 全体の勝者に関する主張は `match.ts` の契約と `match.dfy` の補題が担う。

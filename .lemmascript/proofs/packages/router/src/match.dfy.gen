@@ -4,9 +4,17 @@ function MathMin(a: int, b: int): int { if a <= b then a else b }
 
 function {:axiom} decodeSegment(segment: string): string
 
+function {:axiom} sortIndexedRoutes(routes: seq<IndexedRoute>): seq<IndexedRoute>
+  ensures (|sortIndexedRoutes(routes)| == |routes|)
+  ensures forall x: IndexedRoute, y: IndexedRoute :: ((exists k: nat :: ((((k + 1) < |sortIndexedRoutes(routes)|) && (sortIndexedRoutes(routes)[k] == x)) && (sortIndexedRoutes(routes)[(k + 1)] == y))) ==> (((exists p101: nat :: ((((p101 < |x.route.ranks|) && (p101 < |y.route.ranks|)) && forall q102: nat :: ((q102 < p101) ==> (x.route.ranks[q102] == y.route.ranks[q102]))) && (x.route.ranks[p101] > y.route.ranks[p101]))) || ((forall q103: nat :: ((q103 < |x.route.ranks|) ==> (q103 < |y.route.ranks|) ==> (x.route.ranks[q103] == y.route.ranks[q103]))) && (|x.route.ranks| > |y.route.ranks|))) || (((|x.route.ranks| == |y.route.ranks|) && forall q104: nat :: ((q104 < |x.route.ranks|) ==> (x.route.ranks[q104] == y.route.ranks[q104]))) && (x.registrationIndex <= y.registrationIndex))))
+  ensures forall k: nat :: ((k < |routes|) ==> exists j: nat :: ((j < |sortIndexedRoutes(routes)|) && (sortIndexedRoutes(routes)[j] == routes[k])))
+  ensures forall k: nat :: ((k < |sortIndexedRoutes(routes)|) ==> exists j: nat :: ((j < |routes|) && (routes[j] == sortIndexedRoutes(routes)[k])))
+
 datatype RouteSegment = static_(value: string) | param(name: string, optional: bool)
 
 datatype CompiledRoute = CompiledRoute(name: string, segments: seq<RouteSegment>, ranks: seq<int>, optionalCount: int)
+
+datatype IndexedRoute = IndexedRoute(route: CompiledRoute, registrationIndex: int)
 
 datatype ParamEntry = ParamEntry(name: string, value: string, position: int)
 
@@ -138,6 +146,54 @@ method compareRanks(left: seq<int>, right: seq<int>) returns (res: int)
   return (|right| - |left|);
 }
 
+method compareIndexedRoutes(left: IndexedRoute, right: IndexedRoute) returns (res: int)
+  ensures ((res < 0) <==> (((exists p1: nat :: ((((p1 < |left.route.ranks|) && (p1 < |right.route.ranks|)) && forall q2: nat :: ((q2 < p1) ==> (left.route.ranks[q2] == right.route.ranks[q2]))) && (left.route.ranks[p1] > right.route.ranks[p1]))) || ((forall q3: nat :: ((q3 < |left.route.ranks|) ==> (q3 < |right.route.ranks|) ==> (left.route.ranks[q3] == right.route.ranks[q3]))) && (|left.route.ranks| > |right.route.ranks|))) || (((|left.route.ranks| == |right.route.ranks|) && forall q4: nat :: ((q4 < |left.route.ranks|) ==> (left.route.ranks[q4] == right.route.ranks[q4]))) && (left.registrationIndex < right.registrationIndex))))
+  ensures ((res == 0) <==> (((|left.route.ranks| == |right.route.ranks|) && forall q5: nat :: ((q5 < |left.route.ranks|) ==> (left.route.ranks[q5] == right.route.ranks[q5]))) && (left.registrationIndex == right.registrationIndex)))
+  ensures ((res > 0) <==> (((exists p6: nat :: ((((p6 < |right.route.ranks|) && (p6 < |left.route.ranks|)) && forall q7: nat :: ((q7 < p6) ==> (right.route.ranks[q7] == left.route.ranks[q7]))) && (right.route.ranks[p6] > left.route.ranks[p6]))) || ((forall q8: nat :: ((q8 < |right.route.ranks|) ==> (q8 < |left.route.ranks|) ==> (right.route.ranks[q8] == left.route.ranks[q8]))) && (|right.route.ranks| > |left.route.ranks|))) || (((|left.route.ranks| == |right.route.ranks|) && forall q9: nat :: ((q9 < |left.route.ranks|) ==> (left.route.ranks[q9] == right.route.ranks[q9]))) && (left.registrationIndex > right.registrationIndex))))
+{
+  var i_t1 := compareRanks(left.route.ranks, right.route.ranks);
+  var byRanks := i_t1;
+  return (if (byRanks != 0) then byRanks else (left.registrationIndex - right.registrationIndex));
+}
+
+method indexRoutes(routes: seq<CompiledRoute>) returns (res: seq<IndexedRoute>)
+  ensures (|res| == |routes|)
+  ensures forall k: nat :: ((k < |routes|) ==> ((res[k].route == routes[k]) && (res[k].registrationIndex == k)))
+{
+  var indexed: seq<IndexedRoute> := [];
+  var index := 0;
+  while (index < |routes|)
+    invariant (0 <= index)
+    invariant (index <= |routes|)
+    invariant (|indexed| == index)
+    invariant forall k: nat :: ((k < index) ==> ((indexed[k].route == routes[k]) && (indexed[k].registrationIndex == k)))
+    decreases (|routes| - index)
+  {
+    indexed := (indexed + [IndexedRoute(routes[index], index)]);
+    index := (index + 1);
+  }
+  return indexed;
+}
+
+method unindexRoutes(indexed: seq<IndexedRoute>) returns (res: seq<CompiledRoute>)
+  ensures (|res| == |indexed|)
+  ensures forall k: nat :: ((k < |indexed|) ==> (res[k] == indexed[k].route))
+{
+  var routes: seq<CompiledRoute> := [];
+  var index := 0;
+  while (index < |indexed|)
+    invariant (0 <= index)
+    invariant (index <= |indexed|)
+    invariant (|routes| == index)
+    invariant forall k: nat :: ((k < index) ==> (routes[k] == indexed[k].route))
+    decreases (|indexed| - index)
+  {
+    routes := (routes + [indexed[index].route]);
+    index := (index + 1);
+  }
+  return routes;
+}
+
 method matchesSegments(route: CompiledRoute, segments: seq<string>) returns (res: bool)
   ensures ((res == true) <==> (((|segments| <= |route.segments|) && (|segments| >= (|route.segments| - route.optionalCount))) && forall k: nat :: ((k < |segments|) ==> route.segments[k].static_? ==> (route.segments[k].value == segments[k]))))
 {
@@ -195,6 +251,7 @@ method paramEntries(route: CompiledRoute, segments: seq<string>) returns (res: s
 
 method firstMatchIndex(compiled: seq<CompiledRoute>, segments: seq<string>) returns (res: int)
   requires forall i: nat :: ((i < |compiled|) ==> forall j: nat :: ((i < j) ==> (j < |compiled|) ==> ((exists p: nat :: ((((p < |compiled[i].ranks|) && (p < |compiled[j].ranks|)) && forall q: nat :: ((q < p) ==> (compiled[i].ranks[q] == compiled[j].ranks[q]))) && (compiled[i].ranks[p] > compiled[j].ranks[p]))) || ((forall q: nat :: ((q < |compiled[i].ranks|) ==> (q < |compiled[j].ranks|) ==> (compiled[i].ranks[q] == compiled[j].ranks[q]))) && (|compiled[i].ranks| >= |compiled[j].ranks|)))))
+  ensures (res >= -1)
   ensures ((res == -1) <==> forall k: nat :: ((k < |compiled|) ==> !((((|segments| <= |compiled[k].segments|) && (|segments| >= (|compiled[k].segments| - compiled[k].optionalCount))) && forall j: nat :: ((j < |segments|) ==> compiled[k].segments[j].static_? ==> (compiled[k].segments[j].value == segments[j]))))))
   ensures ((res >= 0) ==> (((res < |compiled|) && (((|segments| <= |compiled[res].segments|) && (|segments| >= (|compiled[res].segments| - compiled[res].optionalCount))) && forall j: nat :: ((j < |segments|) ==> compiled[res].segments[j].static_? ==> (compiled[res].segments[j].value == segments[j])))) && forall k: nat :: ((k < res) ==> !((((|segments| <= |compiled[k].segments|) && (|segments| >= (|compiled[k].segments| - compiled[k].optionalCount))) && forall j: nat :: ((j < |segments|) ==> compiled[k].segments[j].static_? ==> (compiled[k].segments[j].value == segments[j])))))))
   ensures ((res >= 0) ==> forall k: nat :: ((k < |compiled|) ==> (|segments| <= |compiled[k].segments|) ==> (|segments| >= (|compiled[k].segments| - compiled[k].optionalCount)) ==> (forall j: nat :: ((j < |segments|) ==> compiled[k].segments[j].static_? ==> (compiled[k].segments[j].value == segments[j]))) ==> ((exists p: nat :: ((((p < |compiled[res].ranks|) && (p < |compiled[k].ranks|)) && forall q: nat :: ((q < p) ==> (compiled[res].ranks[q] == compiled[k].ranks[q]))) && (compiled[res].ranks[p] > compiled[k].ranks[p]))) || ((forall q: nat :: ((q < |compiled[res].ranks|) ==> (q < |compiled[k].ranks|) ==> (compiled[res].ranks[q] == compiled[k].ranks[q]))) && (|compiled[res].ranks| >= |compiled[k].ranks|)))))
@@ -206,8 +263,8 @@ method firstMatchIndex(compiled: seq<CompiledRoute>, segments: seq<string>) retu
     invariant forall k: nat :: ((k < index) ==> !((((|segments| <= |compiled[k].segments|) && (|segments| >= (|compiled[k].segments| - compiled[k].optionalCount))) && forall j: nat :: ((j < |segments|) ==> compiled[k].segments[j].static_? ==> (compiled[k].segments[j].value == segments[j])))))
     decreases (|compiled| - index)
   {
-    var i_t1 := matchesSegments(compiled[index], segments);
-    if i_t1 {
+    var i_t2 := matchesSegments(compiled[index], segments);
+    if i_t2 {
       return index;
     }
     index := (index + 1);

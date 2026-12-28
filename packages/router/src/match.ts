@@ -258,17 +258,65 @@ export function compareRanks(left: readonly number[], right: readonly number[]):
   return right.length - left.length;
 }
 
-function compareRoutes(left: CompiledRoute, right: CompiledRoute): number {
-  return compareRanks(left.ranks, right.ranks);
+export type IndexedRoute = {
+  readonly route: CompiledRoute;
+  readonly registrationIndex: number;
+};
+
+export function compareIndexedRoutes(left: IndexedRoute, right: IndexedRoute): number {
+  //@ verify
+  //@ ensures \result < 0 <==> ((exists(p1: nat, p1 < left.route.ranks.length && p1 < right.route.ranks.length && forall(q2: nat, q2 < p1 ==> left.route.ranks[q2] === right.route.ranks[q2]) && left.route.ranks[p1] > right.route.ranks[p1]) || (forall(q3: nat, q3 < left.route.ranks.length && q3 < right.route.ranks.length ==> left.route.ranks[q3] === right.route.ranks[q3]) && left.route.ranks.length > right.route.ranks.length)) || ((left.route.ranks.length === right.route.ranks.length && forall(q4: nat, q4 < left.route.ranks.length ==> left.route.ranks[q4] === right.route.ranks[q4])) && left.registrationIndex < right.registrationIndex))
+  //@ ensures \result === 0 <==> ((left.route.ranks.length === right.route.ranks.length && forall(q5: nat, q5 < left.route.ranks.length ==> left.route.ranks[q5] === right.route.ranks[q5])) && left.registrationIndex === right.registrationIndex)
+  //@ ensures \result > 0 <==> ((exists(p6: nat, p6 < right.route.ranks.length && p6 < left.route.ranks.length && forall(q7: nat, q7 < p6 ==> right.route.ranks[q7] === left.route.ranks[q7]) && right.route.ranks[p6] > left.route.ranks[p6]) || (forall(q8: nat, q8 < right.route.ranks.length && q8 < left.route.ranks.length ==> right.route.ranks[q8] === left.route.ranks[q8]) && right.route.ranks.length > left.route.ranks.length)) || ((left.route.ranks.length === right.route.ranks.length && forall(q9: nat, q9 < left.route.ranks.length ==> left.route.ranks[q9] === right.route.ranks[q9])) && left.registrationIndex > right.registrationIndex))
+  const byRanks = compareRanks(left.route.ranks, right.route.ranks);
+  return byRanks !== 0 ? byRanks : left.registrationIndex - right.registrationIndex;
+}
+
+export function indexRoutes(routes: readonly CompiledRoute[]): IndexedRoute[] {
+  //@ verify
+  //@ ensures \result.length === routes.length
+  //@ ensures forall(k: nat, k < routes.length ==> \result[k].route === routes[k] && \result[k].registrationIndex === k)
+  const indexed: IndexedRoute[] = [];
+  for (let index = 0; index < routes.length; index += 1) {
+    //@ invariant 0 <= index && index <= routes.length
+    //@ invariant indexed.length === index
+    //@ invariant forall(k: nat, k < index ==> indexed[k].route === routes[k] && indexed[k].registrationIndex === k)
+    //@ decreases routes.length - index
+    indexed.push({ route: routes[index], registrationIndex: index });
+  }
+  return indexed;
+}
+
+//@ extern
+export function sortIndexedRoutes(routes: readonly IndexedRoute[]): IndexedRoute[] {
+  //@ ensures \result.length === routes.length
+  //@ ensures forall(x: IndexedRoute, y: IndexedRoute, (exists(k: nat, k + 1 < \result.length && \result[k] === x && \result[k + 1] === y)) ==> ((exists(p101: nat, p101 < x.route.ranks.length && p101 < y.route.ranks.length && forall(q102: nat, q102 < p101 ==> x.route.ranks[q102] === y.route.ranks[q102]) && x.route.ranks[p101] > y.route.ranks[p101]) || (forall(q103: nat, q103 < x.route.ranks.length && q103 < y.route.ranks.length ==> x.route.ranks[q103] === y.route.ranks[q103]) && x.route.ranks.length > y.route.ranks.length)) || ((x.route.ranks.length === y.route.ranks.length && forall(q104: nat, q104 < x.route.ranks.length ==> x.route.ranks[q104] === y.route.ranks[q104])) && x.registrationIndex <= y.registrationIndex)))
+  //@ ensures forall(k: nat, k < routes.length ==> exists(j: nat, j < \result.length && \result[j] === routes[k]))
+  //@ ensures forall(k: nat, k < \result.length ==> exists(j: nat, j < routes.length && routes[j] === \result[k]))
+  return [...routes].sort(compareIndexedRoutes);
+}
+
+export function unindexRoutes(indexed: readonly IndexedRoute[]): CompiledRoute[] {
+  //@ verify
+  //@ ensures \result.length === indexed.length
+  //@ ensures forall(k: nat, k < indexed.length ==> \result[k] === indexed[k].route)
+  const routes: CompiledRoute[] = [];
+  for (let index = 0; index < indexed.length; index += 1) {
+    //@ invariant 0 <= index && index <= indexed.length
+    //@ invariant routes.length === index
+    //@ invariant forall(k: nat, k < index ==> routes[k] === indexed[k].route)
+    //@ decreases indexed.length - index
+    routes.push(indexed[index].route);
+  }
+  return routes;
 }
 
 export function compileRoutes<R extends RouterRoutes>(routes: R): CompiledRoute[] {
   if (Object.hasOwn(routes, "notFound")) {
     throw new Error('Route name "notFound" is reserved for the not-found state');
   }
-  return Object.keys(routes)
-    .map((name) => compileRoute(name, routes[name]))
-    .sort(compareRoutes);
+  const compiled = Object.keys(routes).map((name) => compileRoute(name, routes[name]));
+  return unindexRoutes(sortIndexedRoutes(indexRoutes(compiled)));
 }
 
 export function matchesSegments(route: CompiledRoute, segments: readonly string[]): boolean {
@@ -338,6 +386,7 @@ export function firstMatchIndex(
 ): number {
   //@ verify
   //@ requires forall(i: nat, i < compiled.length ==> forall(j: nat, i < j && j < compiled.length ==> (exists(p: nat, p < compiled[i].ranks.length && p < compiled[j].ranks.length && forall(q: nat, q < p ==> compiled[i].ranks[q] === compiled[j].ranks[q]) && compiled[i].ranks[p] > compiled[j].ranks[p]) || (forall(q: nat, q < compiled[i].ranks.length && q < compiled[j].ranks.length ==> compiled[i].ranks[q] === compiled[j].ranks[q]) && compiled[i].ranks.length >= compiled[j].ranks.length))))
+  //@ ensures \result >= -1
   //@ ensures \result === -1 <==> forall(k: nat, k < compiled.length ==> !(segments.length <= compiled[k].segments.length && segments.length >= compiled[k].segments.length - compiled[k].optionalCount && forall(j: nat, j < segments.length && compiled[k].segments[j].kind === "static" ==> compiled[k].segments[j].value === segments[j])))
   //@ ensures \result >= 0 ==> \result < compiled.length && (segments.length <= compiled[\result].segments.length && segments.length >= compiled[\result].segments.length - compiled[\result].optionalCount && forall(j: nat, j < segments.length && compiled[\result].segments[j].kind === "static" ==> compiled[\result].segments[j].value === segments[j])) && forall(k: nat, k < \result ==> !(segments.length <= compiled[k].segments.length && segments.length >= compiled[k].segments.length - compiled[k].optionalCount && forall(j: nat, j < segments.length && compiled[k].segments[j].kind === "static" ==> compiled[k].segments[j].value === segments[j])))
   //@ ensures \result >= 0 ==> forall(k: nat, k < compiled.length && (segments.length <= compiled[k].segments.length && segments.length >= compiled[k].segments.length - compiled[k].optionalCount && forall(j: nat, j < segments.length && compiled[k].segments[j].kind === "static" ==> compiled[k].segments[j].value === segments[j])) ==> (exists(p: nat, p < compiled[\result].ranks.length && p < compiled[k].ranks.length && forall(q: nat, q < p ==> compiled[\result].ranks[q] === compiled[k].ranks[q]) && compiled[\result].ranks[p] > compiled[k].ranks[p]) || (forall(q: nat, q < compiled[\result].ranks.length && q < compiled[k].ranks.length ==> compiled[\result].ranks[q] === compiled[k].ranks[q]) && compiled[\result].ranks.length >= compiled[k].ranks.length)))

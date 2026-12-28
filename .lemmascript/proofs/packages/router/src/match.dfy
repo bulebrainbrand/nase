@@ -4,9 +4,17 @@ function MathMin(a: int, b: int): int { if a <= b then a else b }
 
 function {:axiom} decodeSegment(segment: string): string
 
+function {:axiom} sortIndexedRoutes(routes: seq<IndexedRoute>): seq<IndexedRoute>
+  ensures (|sortIndexedRoutes(routes)| == |routes|)
+  ensures forall x: IndexedRoute, y: IndexedRoute :: ((exists k: nat :: ((((k + 1) < |sortIndexedRoutes(routes)|) && (sortIndexedRoutes(routes)[k] == x)) && (sortIndexedRoutes(routes)[(k + 1)] == y))) ==> (((exists p101: nat :: ((((p101 < |x.route.ranks|) && (p101 < |y.route.ranks|)) && forall q102: nat :: ((q102 < p101) ==> (x.route.ranks[q102] == y.route.ranks[q102]))) && (x.route.ranks[p101] > y.route.ranks[p101]))) || ((forall q103: nat :: ((q103 < |x.route.ranks|) ==> (q103 < |y.route.ranks|) ==> (x.route.ranks[q103] == y.route.ranks[q103]))) && (|x.route.ranks| > |y.route.ranks|))) || (((|x.route.ranks| == |y.route.ranks|) && forall q104: nat :: ((q104 < |x.route.ranks|) ==> (x.route.ranks[q104] == y.route.ranks[q104]))) && (x.registrationIndex <= y.registrationIndex))))
+  ensures forall k: nat :: ((k < |routes|) ==> exists j: nat :: ((j < |sortIndexedRoutes(routes)|) && (sortIndexedRoutes(routes)[j] == routes[k])))
+  ensures forall k: nat :: ((k < |sortIndexedRoutes(routes)|) ==> exists j: nat :: ((j < |routes|) && (routes[j] == sortIndexedRoutes(routes)[k])))
+
 datatype RouteSegment = static_(value: string) | param(name: string, optional: bool)
 
 datatype CompiledRoute = CompiledRoute(name: string, segments: seq<RouteSegment>, ranks: seq<int>, optionalCount: int)
+
+datatype IndexedRoute = IndexedRoute(route: CompiledRoute, registrationIndex: int)
 
 datatype ParamEntry = ParamEntry(name: string, value: string, position: int)
 
@@ -138,6 +146,54 @@ method compareRanks(left: seq<int>, right: seq<int>) returns (res: int)
   return (|right| - |left|);
 }
 
+method compareIndexedRoutes(left: IndexedRoute, right: IndexedRoute) returns (res: int)
+  ensures ((res < 0) <==> (((exists p1: nat :: ((((p1 < |left.route.ranks|) && (p1 < |right.route.ranks|)) && forall q2: nat :: ((q2 < p1) ==> (left.route.ranks[q2] == right.route.ranks[q2]))) && (left.route.ranks[p1] > right.route.ranks[p1]))) || ((forall q3: nat :: ((q3 < |left.route.ranks|) ==> (q3 < |right.route.ranks|) ==> (left.route.ranks[q3] == right.route.ranks[q3]))) && (|left.route.ranks| > |right.route.ranks|))) || (((|left.route.ranks| == |right.route.ranks|) && forall q4: nat :: ((q4 < |left.route.ranks|) ==> (left.route.ranks[q4] == right.route.ranks[q4]))) && (left.registrationIndex < right.registrationIndex))))
+  ensures ((res == 0) <==> (((|left.route.ranks| == |right.route.ranks|) && forall q5: nat :: ((q5 < |left.route.ranks|) ==> (left.route.ranks[q5] == right.route.ranks[q5]))) && (left.registrationIndex == right.registrationIndex)))
+  ensures ((res > 0) <==> (((exists p6: nat :: ((((p6 < |right.route.ranks|) && (p6 < |left.route.ranks|)) && forall q7: nat :: ((q7 < p6) ==> (right.route.ranks[q7] == left.route.ranks[q7]))) && (right.route.ranks[p6] > left.route.ranks[p6]))) || ((forall q8: nat :: ((q8 < |right.route.ranks|) ==> (q8 < |left.route.ranks|) ==> (right.route.ranks[q8] == left.route.ranks[q8]))) && (|right.route.ranks| > |left.route.ranks|))) || (((|left.route.ranks| == |right.route.ranks|) && forall q9: nat :: ((q9 < |left.route.ranks|) ==> (left.route.ranks[q9] == right.route.ranks[q9]))) && (left.registrationIndex > right.registrationIndex))))
+{
+  var i_t1 := compareRanks(left.route.ranks, right.route.ranks);
+  var byRanks := i_t1;
+  return (if (byRanks != 0) then byRanks else (left.registrationIndex - right.registrationIndex));
+}
+
+method indexRoutes(routes: seq<CompiledRoute>) returns (res: seq<IndexedRoute>)
+  ensures (|res| == |routes|)
+  ensures forall k: nat :: ((k < |routes|) ==> ((res[k].route == routes[k]) && (res[k].registrationIndex == k)))
+{
+  var indexed: seq<IndexedRoute> := [];
+  var index := 0;
+  while (index < |routes|)
+    invariant (0 <= index)
+    invariant (index <= |routes|)
+    invariant (|indexed| == index)
+    invariant forall k: nat :: ((k < index) ==> ((indexed[k].route == routes[k]) && (indexed[k].registrationIndex == k)))
+    decreases (|routes| - index)
+  {
+    indexed := (indexed + [IndexedRoute(routes[index], index)]);
+    index := (index + 1);
+  }
+  return indexed;
+}
+
+method unindexRoutes(indexed: seq<IndexedRoute>) returns (res: seq<CompiledRoute>)
+  ensures (|res| == |indexed|)
+  ensures forall k: nat :: ((k < |indexed|) ==> (res[k] == indexed[k].route))
+{
+  var routes: seq<CompiledRoute> := [];
+  var index := 0;
+  while (index < |indexed|)
+    invariant (0 <= index)
+    invariant (index <= |indexed|)
+    invariant (|routes| == index)
+    invariant forall k: nat :: ((k < index) ==> (routes[k] == indexed[k].route))
+    decreases (|indexed| - index)
+  {
+    routes := (routes + [indexed[index].route]);
+    index := (index + 1);
+  }
+  return routes;
+}
+
 method matchesSegments(route: CompiledRoute, segments: seq<string>) returns (res: bool)
   ensures ((res == true) <==> (((|segments| <= |route.segments|) && (|segments| >= (|route.segments| - route.optionalCount))) && forall k: nat :: ((k < |segments|) ==> route.segments[k].static_? ==> (route.segments[k].value == segments[k]))))
 {
@@ -195,6 +251,7 @@ method paramEntries(route: CompiledRoute, segments: seq<string>) returns (res: s
 
 method firstMatchIndex(compiled: seq<CompiledRoute>, segments: seq<string>) returns (res: int)
   requires forall i: nat :: ((i < |compiled|) ==> forall j: nat :: ((i < j) ==> (j < |compiled|) ==> ((exists p: nat :: ((((p < |compiled[i].ranks|) && (p < |compiled[j].ranks|)) && forall q: nat :: ((q < p) ==> (compiled[i].ranks[q] == compiled[j].ranks[q]))) && (compiled[i].ranks[p] > compiled[j].ranks[p]))) || ((forall q: nat :: ((q < |compiled[i].ranks|) ==> (q < |compiled[j].ranks|) ==> (compiled[i].ranks[q] == compiled[j].ranks[q]))) && (|compiled[i].ranks| >= |compiled[j].ranks|)))))
+  ensures (res >= -1)
   ensures ((res == -1) <==> forall k: nat :: ((k < |compiled|) ==> !((((|segments| <= |compiled[k].segments|) && (|segments| >= (|compiled[k].segments| - compiled[k].optionalCount))) && forall j: nat :: ((j < |segments|) ==> compiled[k].segments[j].static_? ==> (compiled[k].segments[j].value == segments[j]))))))
   ensures ((res >= 0) ==> (((res < |compiled|) && (((|segments| <= |compiled[res].segments|) && (|segments| >= (|compiled[res].segments| - compiled[res].optionalCount))) && forall j: nat :: ((j < |segments|) ==> compiled[res].segments[j].static_? ==> (compiled[res].segments[j].value == segments[j])))) && forall k: nat :: ((k < res) ==> !((((|segments| <= |compiled[k].segments|) && (|segments| >= (|compiled[k].segments| - compiled[k].optionalCount))) && forall j: nat :: ((j < |segments|) ==> compiled[k].segments[j].static_? ==> (compiled[k].segments[j].value == segments[j])))))))
   ensures ((res >= 0) ==> forall k: nat :: ((k < |compiled|) ==> (|segments| <= |compiled[k].segments|) ==> (|segments| >= (|compiled[k].segments| - compiled[k].optionalCount)) ==> (forall j: nat :: ((j < |segments|) ==> compiled[k].segments[j].static_? ==> (compiled[k].segments[j].value == segments[j]))) ==> ((exists p: nat :: ((((p < |compiled[res].ranks|) && (p < |compiled[k].ranks|)) && forall q: nat :: ((q < p) ==> (compiled[res].ranks[q] == compiled[k].ranks[q]))) && (compiled[res].ranks[p] > compiled[k].ranks[p]))) || ((forall q: nat :: ((q < |compiled[res].ranks|) ==> (q < |compiled[k].ranks|) ==> (compiled[res].ranks[q] == compiled[k].ranks[q]))) && (|compiled[res].ranks| >= |compiled[k].ranks|)))))
@@ -206,11 +263,449 @@ method firstMatchIndex(compiled: seq<CompiledRoute>, segments: seq<string>) retu
     invariant forall k: nat :: ((k < index) ==> !((((|segments| <= |compiled[k].segments|) && (|segments| >= (|compiled[k].segments| - compiled[k].optionalCount))) && forall j: nat :: ((j < |segments|) ==> compiled[k].segments[j].static_? ==> (compiled[k].segments[j].value == segments[j])))))
     decreases (|compiled| - index)
   {
-    var i_t1 := matchesSegments(compiled[index], segments);
-    if i_t1 {
+    var i_t2 := matchesSegments(compiled[index], segments);
+    if i_t2 {
       return index;
     }
     index := (index + 1);
   }
   return -1;
+}
+
+ghost predicate RankEq(a: seq<int>, b: seq<int>)
+{
+  |a| == |b| && forall q: nat :: q < |a| ==> a[q] == b[q]
+}
+
+ghost predicate RankLt(a: seq<int>, b: seq<int>)
+{
+  (exists p: nat :: p < |a| && p < |b| && (forall q: nat :: q < p ==> a[q] == b[q]) && a[p] > b[p]) ||
+  ((forall q: nat :: q < |a| && q < |b| ==> a[q] == b[q]) && |a| > |b|)
+}
+
+ghost predicate RankLeq(a: seq<int>, b: seq<int>)
+{
+  RankLt(a, b) || RankEq(a, b)
+}
+
+ghost predicate Matches(route: CompiledRoute, segments: seq<string>)
+{
+  |segments| <= |route.segments| &&
+  |segments| >= |route.segments| - route.optionalCount &&
+  forall j: nat :: j < |segments| && route.segments[j].static_? ==> route.segments[j].value == segments[j]
+}
+
+ghost predicate IndexedLeq(x: IndexedRoute, y: IndexedRoute)
+{
+  RankLt(x.route.ranks, y.route.ranks) ||
+  (RankEq(x.route.ranks, y.route.ranks) && x.registrationIndex <= y.registrationIndex)
+}
+
+lemma RankLeqAntisymmetry(a: seq<int>, b: seq<int>)
+  requires RankLeq(a, b)
+  requires RankLeq(b, a)
+  ensures RankEq(a, b)
+{
+}
+
+lemma RankLtIrreflexive(a: seq<int>)
+  ensures !RankLt(a, a)
+{
+}
+
+lemma RankLeqTransitivity(a: seq<int>, b: seq<int>, c: seq<int>)
+  requires RankLeq(a, b)
+  requires RankLeq(b, c)
+  ensures RankLeq(a, c)
+{
+}
+
+lemma RankLtLeqTransitivity(a: seq<int>, b: seq<int>, c: seq<int>)
+  requires RankLt(a, b)
+  requires RankLeq(b, c)
+  ensures RankLt(a, c)
+{
+}
+
+lemma RankLeqLtTransitivity(a: seq<int>, b: seq<int>, c: seq<int>)
+  requires RankLeq(a, b)
+  requires RankLt(b, c)
+  ensures RankLt(a, c)
+{
+}
+
+lemma RankEqTransitivity(a: seq<int>, b: seq<int>, c: seq<int>)
+  requires RankEq(a, b)
+  requires RankEq(b, c)
+  ensures RankEq(a, c)
+{
+}
+
+lemma IndexedLeqTransitivity(x: IndexedRoute, y: IndexedRoute, z: IndexedRoute)
+  requires IndexedLeq(x, y)
+  requires IndexedLeq(y, z)
+  ensures IndexedLeq(x, z)
+{
+  if RankLt(x.route.ranks, y.route.ranks) {
+    RankLtLeqTransitivity(x.route.ranks, y.route.ranks, z.route.ranks);
+  } else if RankLt(y.route.ranks, z.route.ranks) {
+    RankLeqLtTransitivity(x.route.ranks, y.route.ranks, z.route.ranks);
+  } else {
+    RankEqTransitivity(x.route.ranks, y.route.ranks, z.route.ranks);
+  }
+}
+
+lemma SortedAdjacentPairwise(routes: seq<IndexedRoute>, i: nat, j: nat)
+  requires forall k: nat :: k + 1 < |routes| ==> IndexedLeq(routes[k], routes[k + 1])
+  requires i < j < |routes|
+  ensures IndexedLeq(routes[i], routes[j])
+  decreases j - i
+{
+  if j == i + 1 {
+    assert IndexedLeq(routes[i], routes[i + 1]);
+  } else {
+    SortedAdjacentPairwise(routes, i, j - 1);
+    assert IndexedLeq(routes[j - 1], routes[j]);
+    IndexedLeqTransitivity(routes[i], routes[j - 1], routes[j]);
+  }
+}
+
+lemma SortIndexedRoutesAdjacentSorted(routes: seq<IndexedRoute>)
+  ensures forall k: nat :: k + 1 < |sortIndexedRoutes(routes)| ==>
+    IndexedLeq(sortIndexedRoutes(routes)[k], sortIndexedRoutes(routes)[k + 1])
+{
+}
+
+ghost predicate SameCompiledRoutes(a: seq<CompiledRoute>, b: seq<CompiledRoute>)
+{
+  forall route: CompiledRoute :: route in a <==> route in b
+}
+
+method {:isolate_assertions} CompileOrder(routes: seq<CompiledRoute>)
+  returns (compiled: seq<CompiledRoute>, sorted: seq<IndexedRoute>)
+  ensures |compiled| == |routes|
+  ensures |sorted| == |routes|
+  ensures forall k: nat :: k < |compiled| ==> compiled[k] == sorted[k].route
+  ensures forall k: nat :: k < |sorted| ==>
+    0 <= sorted[k].registrationIndex < |routes| &&
+    routes[sorted[k].registrationIndex] == sorted[k].route
+  ensures forall i: nat, j: nat :: i < j < |sorted| ==> IndexedLeq(sorted[i], sorted[j])
+  ensures forall i: nat, j: nat :: i < j < |compiled| ==>
+    RankLeq(compiled[i].ranks, compiled[j].ranks)
+  ensures SameCompiledRoutes(compiled, routes)
+{
+  var indexed := indexRoutes(routes);
+  sorted := sortIndexedRoutes(indexed);
+  compiled := unindexRoutes(sorted);
+  SortIndexedRoutesAdjacentSorted(indexed);
+  assert forall k: nat :: k < |sorted| ==>
+    0 <= sorted[k].registrationIndex < |routes| &&
+    routes[sorted[k].registrationIndex] == sorted[k].route
+  by {
+    forall k: nat | k < |sorted|
+      ensures 0 <= sorted[k].registrationIndex < |routes| &&
+        routes[sorted[k].registrationIndex] == sorted[k].route
+    {
+      assert k < |sorted|;
+      assert sorted[k] in sorted;
+      assert exists j: nat :: j < |indexed| && indexed[j] == sorted[k];
+      var j :| 0 <= j < |indexed| && indexed[j] == sorted[k];
+      assert sorted[k].registrationIndex == j;
+      assert indexed[j].route == routes[j];
+    }
+  }
+  assert forall i: nat, j: nat :: i < j < |sorted| ==> IndexedLeq(sorted[i], sorted[j])
+  by {
+    forall i: nat, j: nat | i < j < |sorted|
+      ensures IndexedLeq(sorted[i], sorted[j])
+    {
+      SortedAdjacentPairwise(sorted, i, j);
+    }
+  }
+  assert SameCompiledRoutes(compiled, routes)
+  by {
+    forall route: CompiledRoute
+      ensures route in compiled <==> route in routes
+    {
+      if route in compiled {
+        var i :| 0 <= i < |compiled| && compiled[i] == route;
+        assert sorted[i] in sorted;
+        assert exists j: nat :: j < |indexed| && indexed[j] == sorted[i];
+        var j :| 0 <= j < |indexed| && indexed[j] == sorted[i];
+        assert routes[j] == route;
+        assert route in routes;
+      }
+      if route in routes {
+        var j :| 0 <= j < |routes| && routes[j] == route;
+        assert indexed[j] in indexed;
+        assert exists i: nat :: i < |sorted| && sorted[i] == indexed[j];
+        var i :| 0 <= i < |sorted| && sorted[i] == indexed[j];
+        assert compiled[i] == route;
+        assert route in compiled;
+      }
+    }
+  }
+}
+
+lemma RankLeqExpanded(a: seq<int>, b: seq<int>)
+  ensures RankLeq(a, b) <==>
+    (RankLt(a, b) ||
+      ((forall q: nat :: q < |a| && q < |b| ==> a[q] == b[q]) && |a| >= |b|))
+{
+}
+
+datatype Winner = NoWinner | Winner(route: CompiledRoute)
+
+method WinnerIndependentOfRegistrationOrder(
+  a: seq<CompiledRoute>,
+  b: seq<CompiledRoute>,
+  segments: seq<string>
+)
+  returns (winnerA: Winner, winnerB: Winner)
+  requires SameCompiledRoutes(a, b)
+  ensures winnerA.NoWinner? == winnerB.NoWinner?
+  ensures winnerA.Winner? && winnerB.Winner? ==>
+    RankEq(winnerA.route.ranks, winnerB.route.ranks)
+  ensures winnerA.Winner? ==>
+    winnerA.route in a && Matches(winnerA.route, segments) &&
+    forall route: CompiledRoute ::
+      route in a && Matches(route, segments) ==>
+        RankLeq(winnerA.route.ranks, route.ranks)
+  ensures winnerB.Winner? ==>
+    winnerB.route in b && Matches(winnerB.route, segments) &&
+    forall route: CompiledRoute ::
+      route in b && Matches(route, segments) ==>
+        RankLeq(winnerB.route.ranks, route.ranks)
+  ensures winnerA.NoWinner? ==>
+    forall route: CompiledRoute :: route in a ==> !Matches(route, segments)
+  ensures winnerB.NoWinner? ==>
+    forall route: CompiledRoute :: route in b ==> !Matches(route, segments)
+{
+  var compiledA, sortedA := CompileOrder(a);
+  var compiledB, sortedB := CompileOrder(b);
+  assert forall i: nat :: i < |compiledA| ==>
+    forall j: nat :: i < j && j < |compiledA| ==>
+      RankLt(compiledA[i].ranks, compiledA[j].ranks) ||
+      ((forall q: nat :: q < |compiledA[i].ranks| && q < |compiledA[j].ranks| ==>
+        compiledA[i].ranks[q] == compiledA[j].ranks[q]) &&
+        |compiledA[i].ranks| >= |compiledA[j].ranks|)
+  by {
+    forall i: nat, j: nat | i < j < |compiledA|
+      ensures RankLt(compiledA[i].ranks, compiledA[j].ranks) ||
+        ((forall q: nat :: q < |compiledA[i].ranks| && q < |compiledA[j].ranks| ==>
+          compiledA[i].ranks[q] == compiledA[j].ranks[q]) &&
+          |compiledA[i].ranks| >= |compiledA[j].ranks|)
+    {
+      RankLeqExpanded(compiledA[i].ranks, compiledA[j].ranks);
+    }
+  }
+  assert forall i: nat :: i < |compiledB| ==>
+    forall j: nat :: i < j && j < |compiledB| ==>
+      RankLt(compiledB[i].ranks, compiledB[j].ranks) ||
+      ((forall q: nat :: q < |compiledB[i].ranks| && q < |compiledB[j].ranks| ==>
+        compiledB[i].ranks[q] == compiledB[j].ranks[q]) &&
+        |compiledB[i].ranks| >= |compiledB[j].ranks|)
+  by {
+    forall i: nat, j: nat | i < j < |compiledB|
+      ensures RankLt(compiledB[i].ranks, compiledB[j].ranks) ||
+        ((forall q: nat :: q < |compiledB[i].ranks| && q < |compiledB[j].ranks| ==>
+          compiledB[i].ranks[q] == compiledB[j].ranks[q]) &&
+          |compiledB[i].ranks| >= |compiledB[j].ranks|)
+    {
+      RankLeqExpanded(compiledB[i].ranks, compiledB[j].ranks);
+    }
+  }
+  var indexA := firstMatchIndex(compiledA, segments);
+  var indexB := firstMatchIndex(compiledB, segments);
+  winnerA := if indexA >= 0 then Winner(compiledA[indexA]) else NoWinner;
+  winnerB := if indexB >= 0 then Winner(compiledB[indexB]) else NoWinner;
+  if winnerA.Winner? {
+    assert winnerA.route in compiledA;
+    assert winnerA.route in a;
+    assert Matches(winnerA.route, segments);
+    assert forall route: CompiledRoute ::
+      route in a && Matches(route, segments) ==>
+        RankLeq(winnerA.route.ranks, route.ranks)
+    by {
+      forall route: CompiledRoute | route in a && Matches(route, segments)
+        ensures RankLeq(winnerA.route.ranks, route.ranks)
+      {
+        assert route in compiledA;
+        var k :| 0 <= k < |compiledA| && compiledA[k] == route;
+        RankLeqExpanded(winnerA.route.ranks, route.ranks);
+      }
+    }
+  }
+  if winnerB.Winner? {
+    assert winnerB.route in compiledB;
+    assert winnerB.route in b;
+    assert Matches(winnerB.route, segments);
+    assert forall route: CompiledRoute ::
+      route in b && Matches(route, segments) ==>
+        RankLeq(winnerB.route.ranks, route.ranks)
+    by {
+      forall route: CompiledRoute | route in b && Matches(route, segments)
+        ensures RankLeq(winnerB.route.ranks, route.ranks)
+      {
+        assert route in compiledB;
+        var k :| 0 <= k < |compiledB| && compiledB[k] == route;
+        RankLeqExpanded(winnerB.route.ranks, route.ranks);
+      }
+    }
+  }
+  if winnerA.NoWinner? {
+    assert forall route: CompiledRoute :: route in a ==> !Matches(route, segments)
+    by {
+      forall route: CompiledRoute | route in a
+        ensures !Matches(route, segments)
+      {
+        assert route in compiledA;
+        var k :| 0 <= k < |compiledA| && compiledA[k] == route;
+        assert !Matches(compiledA[k], segments);
+      }
+    }
+    assert forall route: CompiledRoute :: route in b ==> !Matches(route, segments);
+    assert winnerB.NoWinner?;
+  }
+  if winnerB.NoWinner? {
+    assert forall route: CompiledRoute :: route in b ==> !Matches(route, segments)
+    by {
+      forall route: CompiledRoute | route in b
+        ensures !Matches(route, segments)
+      {
+        assert route in compiledB;
+        var k :| 0 <= k < |compiledB| && compiledB[k] == route;
+        assert !Matches(compiledB[k], segments);
+      }
+    }
+    assert forall route: CompiledRoute :: route in a ==> !Matches(route, segments);
+    assert winnerA.NoWinner?;
+  }
+  if winnerA.Winner? && winnerB.Winner? {
+    assert RankLeq(winnerA.route.ranks, winnerB.route.ranks);
+    assert RankLeq(winnerB.route.ranks, winnerA.route.ranks);
+    RankLeqAntisymmetry(winnerA.route.ranks, winnerB.route.ranks);
+  }
+}
+
+method UniqueWinnerIndependentOfRegistrationOrder(
+  a: seq<CompiledRoute>,
+  b: seq<CompiledRoute>,
+  segments: seq<string>,
+  winner: CompiledRoute
+)
+  returns (winnerA: Winner, winnerB: Winner)
+  requires SameCompiledRoutes(a, b)
+  requires winner in a
+  requires Matches(winner, segments)
+  requires forall route: CompiledRoute ::
+    route in a && Matches(route, segments) && route != winner ==>
+      RankLt(winner.ranks, route.ranks)
+  ensures winnerA == Winner(winner)
+  ensures winnerB == Winner(winner)
+{
+  winnerA, winnerB := WinnerIndependentOfRegistrationOrder(a, b, segments);
+  assert winnerA.Winner?;
+  assert winnerB.Winner?;
+  if winnerA.route != winner {
+    assert RankLt(winner.ranks, winnerA.route.ranks);
+    assert RankLeq(winnerA.route.ranks, winner.ranks);
+    RankLtLeqTransitivity(winner.ranks, winnerA.route.ranks, winner.ranks);
+    RankLtIrreflexive(winner.ranks);
+    assert false;
+  }
+  if winnerB.route != winner {
+    assert winnerB.route in a;
+    assert RankLt(winner.ranks, winnerB.route.ranks);
+    assert winner in b;
+    assert RankLeq(winnerB.route.ranks, winner.ranks);
+    RankLtLeqTransitivity(winner.ranks, winnerB.route.ranks, winner.ranks);
+    RankLtIrreflexive(winner.ranks);
+    assert false;
+  }
+}
+
+method CompleteTieWinnerEarliestRegistration(
+  routes: seq<CompiledRoute>,
+  segments: seq<string>
+)
+  returns (sorted: seq<IndexedRoute>, winnerIndex: int, winner: Winner)
+  ensures winnerIndex >= -1
+  ensures winnerIndex == -1 ==>
+    winner == NoWinner &&
+    forall route: CompiledRoute :: route in routes ==> !Matches(route, segments)
+  ensures winnerIndex >= 0 ==>
+    winnerIndex < |sorted| &&
+    winner == Winner(sorted[winnerIndex].route) &&
+    Matches(sorted[winnerIndex].route, segments) &&
+    (forall k: nat :: (k < |sorted| && Matches(sorted[k].route, segments) && RankEq(sorted[k].route.ranks, sorted[winnerIndex].route.ranks)) ==> (sorted[winnerIndex].registrationIndex <= sorted[k].registrationIndex && (sorted[k].route != sorted[winnerIndex].route ==> sorted[winnerIndex].registrationIndex < sorted[k].registrationIndex)))
+{
+  var compiled;
+  compiled, sorted := CompileOrder(routes);
+  assert forall i: nat :: i < |compiled| ==>
+    forall j: nat :: i < j && j < |compiled| ==>
+      RankLt(compiled[i].ranks, compiled[j].ranks) ||
+      ((forall q: nat :: q < |compiled[i].ranks| && q < |compiled[j].ranks| ==>
+        compiled[i].ranks[q] == compiled[j].ranks[q]) &&
+        |compiled[i].ranks| >= |compiled[j].ranks|)
+  by {
+    forall i: nat, j: nat | i < j < |compiled|
+      ensures RankLt(compiled[i].ranks, compiled[j].ranks) ||
+        ((forall q: nat :: q < |compiled[i].ranks| && q < |compiled[j].ranks| ==>
+          compiled[i].ranks[q] == compiled[j].ranks[q]) &&
+          |compiled[i].ranks| >= |compiled[j].ranks|)
+    {
+      RankLeqExpanded(compiled[i].ranks, compiled[j].ranks);
+    }
+  }
+  winnerIndex := firstMatchIndex(compiled, segments);
+  winner := if winnerIndex >= 0 then Winner(sorted[winnerIndex].route) else NoWinner;
+  if winnerIndex == -1 {
+    assert forall route: CompiledRoute :: route in routes ==> !Matches(route, segments)
+    by {
+      forall route: CompiledRoute | route in routes
+        ensures !Matches(route, segments)
+      {
+        assert route in compiled;
+        var k :| 0 <= k < |compiled| && compiled[k] == route;
+        assert !Matches(compiled[k], segments);
+      }
+    }
+  }
+  if winnerIndex >= 0 {
+    assert Matches(sorted[winnerIndex].route, segments);
+    assert (forall k: nat :: (k < |sorted| && Matches(sorted[k].route, segments) && RankEq(sorted[k].route.ranks, sorted[winnerIndex].route.ranks)) ==> (sorted[winnerIndex].registrationIndex <= sorted[k].registrationIndex && (sorted[k].route != sorted[winnerIndex].route ==> sorted[winnerIndex].registrationIndex < sorted[k].registrationIndex)))
+    by {
+      forall k: nat | k < |sorted| && Matches(sorted[k].route, segments) &&
+        RankEq(sorted[k].route.ranks, sorted[winnerIndex].route.ranks)
+        ensures sorted[winnerIndex].registrationIndex <= sorted[k].registrationIndex &&
+          (sorted[k].route != sorted[winnerIndex].route ==>
+            sorted[winnerIndex].registrationIndex < sorted[k].registrationIndex)
+      {
+        if k < winnerIndex {
+          assert !Matches(compiled[k], segments);
+          assert false;
+        }
+        if k > winnerIndex {
+          assert IndexedLeq(sorted[winnerIndex], sorted[k]);
+          if RankLt(sorted[winnerIndex].route.ranks, sorted[k].route.ranks) {
+            RankLtLeqTransitivity(
+              sorted[winnerIndex].route.ranks,
+              sorted[k].route.ranks,
+              sorted[winnerIndex].route.ranks
+            );
+            RankLtIrreflexive(sorted[winnerIndex].route.ranks);
+            assert false;
+          }
+        }
+        if sorted[k].route != sorted[winnerIndex].route &&
+          sorted[winnerIndex].registrationIndex == sorted[k].registrationIndex {
+          assert routes[sorted[winnerIndex].registrationIndex] ==
+            sorted[winnerIndex].route;
+          assert routes[sorted[k].registrationIndex] == sorted[k].route;
+          assert false;
+        }
+      }
+    }
+  }
 }
