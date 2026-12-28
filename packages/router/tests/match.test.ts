@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   compareRanks,
   compileRoutes,
+  firstMatchIndex,
   matchRoute,
   matchesSegments,
   paramEntries,
@@ -390,6 +391,25 @@ describe("matchesSegments and paramEntries", () => {
     expect(paramEntries(route, ["articles", "42"])).toEqual([
       { name: "id", value: "42", position: 1 },
     ]);
+  });
+});
+
+describe("firstMatchIndex", () => {
+  const compiled = compileRoutes({
+    param: "/:left/b",
+    first: "/:a/b",
+    fixed: "/a/:right",
+    second: "/:c/b",
+  } as const);
+
+  it("returns the earliest matching route among complete ties", () => {
+    expect(compiled[firstMatchIndex(compiled, ["x", "b"])].name).toBe("param");
+    expect(compiled[firstMatchIndex(compiled, ["a", "b"])].name).toBe("fixed");
+  });
+
+  it("returns -1 when no route matches", () => {
+    expect(firstMatchIndex(compiled, ["x"])).toBe(-1);
+    expect(firstMatchIndex([], ["x"])).toBe(-1);
   });
 });
 
