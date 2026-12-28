@@ -78,6 +78,30 @@ describe("attachHistory", () => {
     expect(router.getSnapshot().state).toBe("home");
   });
 
+  it("throws on double attach and allows reattach after detach", async () => {
+    const push = vi.spyOn(window.history, "pushState");
+    const router = createRouterMachine(routes);
+    const detach = attachHistory(router);
+
+    expect(() => attachHistory(router)).toThrow(
+      "attachHistory: this router is already attached to this window",
+    );
+
+    router.actions.home.navigate("/articles/1");
+    await flush();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe("/articles/1");
+
+    detach();
+    const reattachedDetach = attachHistory(router);
+    detach();
+    expect(() => attachHistory(router)).toThrow(
+      "attachHistory: this router is already attached to this window",
+    );
+
+    reattachedDetach();
+  });
+
   it("uses the current route action for popstate before pending notifications", async () => {
     const push = vi.spyOn(window.history, "pushState");
     const router = createRouterMachine(routes);
