@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { compareRanks, compileRoutes, matchRoute } from "../src/match";
+import {
+  compareRanks,
+  compileRoutes,
+  matchRoute,
+  matchesSegments,
+  paramEntries,
+} from "../src/match";
 
 const routes = {
   home: "/",
@@ -343,6 +349,47 @@ describe("compileRoutes", () => {
     expect(() => matchRoute(dynamic, "/value")).toThrow(
       'Parameter names must not contain "%" in route "spaced": /:a%20b',
     );
+  });
+
+  it("orders routes by rank and keeps registration order for complete ties", () => {
+    const compiled = compileRoutes({
+      param: "/:left/b",
+      first: "/:a/b",
+      fixed: "/a/:right",
+      second: "/:c/b",
+    } as const);
+    expect(compiled.map((route) => route.name)).toEqual(["fixed", "param", "first", "second"]);
+  });
+});
+
+describe("matchesSegments and paramEntries", () => {
+  const route = {
+    name: "article",
+    segments: [
+      { kind: "static", value: "articles" },
+      { kind: "param", name: "id", optional: false },
+      { kind: "param", name: "tab", optional: true },
+    ],
+    ranks: [2, 1, 0],
+    optionalCount: 1,
+  } as const;
+
+  it("matches exactly the length range with all static segments equal", () => {
+    expect(matchesSegments(route, ["articles", "42"])).toBe(true);
+    expect(matchesSegments(route, ["articles", "42", "comments"])).toBe(true);
+    expect(matchesSegments(route, ["articles"])).toBe(false);
+    expect(matchesSegments(route, ["articles", "42", "comments", "extra"])).toBe(false);
+    expect(matchesSegments(route, ["other", "42"])).toBe(false);
+  });
+
+  it("enumerates parameter entries in position order", () => {
+    expect(paramEntries(route, ["articles", "42", "comments"])).toEqual([
+      { name: "id", value: "42", position: 1 },
+      { name: "tab", value: "comments", position: 2 },
+    ]);
+    expect(paramEntries(route, ["articles", "42"])).toEqual([
+      { name: "id", value: "42", position: 1 },
+    ]);
   });
 });
 
