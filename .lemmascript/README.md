@@ -30,11 +30,12 @@ npx --yes --package=lemmascript@0.6.25 lsc regen --backend=dafny <file.ts>
 
 ## router 証明の範囲
 
-`packages/router/src/match.ts` の証明は、canonical 化済み segment 列から先を対象にする。実行時はループと `Array.sort` のままにし、証明のために再帰化・全走査・自前 sort へは寄せない。
+`packages/router/src/match.ts` の証明は、pattern segment 列の optional 末尾検査と、canonical 化済み segment 列から先を対象にする。実行時はループと `Array.sort` のままにし、証明のために再帰化・全走査・自前 sort へは寄せない。
 
 証明内:
 
-- optional marker の除去（optional が末尾に並ぶという前提の下）
+- optional 末尾検査（`optionalCountIfTrailing`）。戻り値が 0 以上なら末尾その個数だけが optional で、それより前は非 optional。負なら optional の後に非 optional が現れる違反が存在する。throw への変換は未検証ラッパーが担う
+- optional marker の除去（optional が末尾に並ぶという前提の下。その前提は上記の検査結果から得られる）
 - canonical segment から `RouteSegment` への変換。static segment の値と param 名は `decodeSegment(...)` と等しいことまでで、`decodeSegment` 本体は `//@ extern` として決定的な外部関数に置く
 - segment rank（static=2、必須param=1、optional param=0）と、空 segment 列に対する root rank `[2]`
 - rank 列比較の特徴付けと全順序性
@@ -44,7 +45,7 @@ npx --yes --package=lemmascript@0.6.25 lsc regen --backend=dafny <file.ts>
 証明外:
 
 - WHATWG URL による canonical 化、percent decode 本体、query / hash の解釈
-- pattern 文字列から canonical segment 列までの変換そのもの。optional が末尾制約を満たすことの検査も含む
+- pattern 文字列から canonical segment 列までの変換そのもの。canonical 化で segment 数と順序が保たれることも含むため、pattern 側で数えた optional 数が canonical 側にもそのまま当てはまることは前提として残る
 - compiled route 列の並び順と勝者選択。現時点では `Array.sort` の安定性と先頭マッチ走査に依存し、テストで固定する
 - `Object.keys(routes)` の順序。登録順はこの順序として定義し、整数風 route 名では定義順とずれる（`design.md` 4.6 節）
 - params オブジェクトの構築。param entries から null-prototype オブジェクトへの代入はテストで固定する

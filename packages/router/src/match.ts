@@ -145,20 +145,39 @@ export function isOptionalSegment(segment: string): boolean {
   return segment.startsWith(":") && segment.endsWith("?") && segment.length > 2;
 }
 
+export function optionalCountIfTrailing(segments: readonly string[]): number {
+  //@ verify
+  //@ ensures \result === -1 || (0 <= \result && \result <= segments.length)
+  //@ ensures 0 <= \result ==> forall(k: nat, k < segments.length - \result ==> isOptionalSegment(segments[k]) === false)
+  //@ ensures 0 <= \result ==> forall(k: nat, segments.length - \result <= k && k < segments.length ==> isOptionalSegment(segments[k]) === true && segments[k].length > 2)
+  //@ ensures \result < 0 ==> exists(i: nat, exists(j: nat, i < j && j < segments.length && isOptionalSegment(segments[i]) === true && isOptionalSegment(segments[j]) === false))
+  let optionalCount = 0;
+  let index = 0;
+  while (index < segments.length) {
+    //@ invariant 0 <= index && index <= segments.length
+    //@ invariant 0 <= optionalCount && optionalCount <= index
+    //@ invariant forall(k: nat, k < index - optionalCount ==> isOptionalSegment(segments[k]) === false)
+    //@ invariant forall(k: nat, index - optionalCount <= k && k < index ==> isOptionalSegment(segments[k]) === true && segments[k].length > 2)
+    //@ invariant optionalCount > 0 ==> index > 0 && isOptionalSegment(segments[index - 1]) === true
+    //@ decreases segments.length - index
+    if (isOptionalSegment(segments[index])) {
+      optionalCount += 1;
+    } else if (optionalCount > 0) {
+      return -1;
+    }
+    index += 1;
+  }
+  return optionalCount;
+}
+
 function optionalCountForPatternSegments(
   name: string,
   pattern: string,
   segments: readonly string[],
 ): number {
-  let optionalCount = 0;
-  for (const segment of segments) {
-    if (isOptionalSegment(segment)) {
-      optionalCount += 1;
-    } else if (optionalCount > 0) {
-      throw new Error(
-        `Optional parameters must be trailing segments in route "${name}": ${pattern}`,
-      );
-    }
+  const optionalCount = optionalCountIfTrailing(segments);
+  if (optionalCount < 0) {
+    throw new Error(`Optional parameters must be trailing segments in route "${name}": ${pattern}`);
   }
   return optionalCount;
 }

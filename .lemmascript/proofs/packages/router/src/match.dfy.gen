@@ -40,6 +40,35 @@ lemma rankSegment_ensures(segment: RouteSegment)
 {
 }
 
+method optionalCountIfTrailing(segments: seq<string>) returns (res: int)
+  ensures ((res == -1) || ((0 <= res) && (res <= |segments|)))
+  ensures ((0 <= res) ==> forall k: nat :: ((k < (|segments| - res)) ==> (isOptionalSegment(segments[k]) == false)))
+  ensures ((0 <= res) ==> forall k: nat :: (((|segments| - res) <= k) ==> (k < |segments|) ==> ((isOptionalSegment(segments[k]) == true) && (|segments[k]| > 2))))
+  ensures ((res < 0) ==> exists i: nat, j: nat :: ((((i < j) && (j < |segments|)) && (isOptionalSegment(segments[i]) == true)) && (isOptionalSegment(segments[j]) == false)))
+{
+  var optionalCount := 0;
+  var index := 0;
+  while (index < |segments|)
+    invariant (0 <= index)
+    invariant (index <= |segments|)
+    invariant (0 <= optionalCount)
+    invariant (optionalCount <= index)
+    invariant forall k: nat :: ((k < (index - optionalCount)) ==> (isOptionalSegment(segments[k]) == false))
+    invariant forall k: nat :: (((index - optionalCount) <= k) ==> (k < index) ==> ((isOptionalSegment(segments[k]) == true) && (|segments[k]| > 2)))
+    invariant ((optionalCount > 0) ==> ((index > 0) && (isOptionalSegment(segments[(index - 1)]) == true)))
+    decreases (|segments| - index)
+  {
+    var i_t0 := isOptionalSegment(segments[index]);
+    if i_t0 {
+      optionalCount := (optionalCount + 1);
+    } else if (optionalCount > 0) {
+      return -1;
+    }
+    index := (index + 1);
+  }
+  return optionalCount;
+}
+
 method stripOptionalMarkers(segments: seq<string>, optionalCount: int) returns (res: seq<string>)
   requires (0 <= optionalCount)
   requires (optionalCount <= |segments|)
@@ -107,8 +136,8 @@ method ranksForSegments(segments: seq<RouteSegment>) returns (res: seq<int>)
     invariant forall k: nat :: ((k < index) ==> (ranks[k] == rankSegment(segments[k])))
     decreases (|segments| - index)
   {
-    var i_t0 := rankSegment(segments[index]);
-    ranks := (ranks + [i_t0]);
+    var i_t1 := rankSegment(segments[index]);
+    ranks := (ranks + [i_t1]);
     index := (index + 1);
   }
   return ranks;
