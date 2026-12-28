@@ -393,6 +393,10 @@ machine.actions.editing.undo();
 - 入口は1つだけ。strict かどうかは core の `development` 条件で決まり、通常の開発では内部の `nase` import も開発入口に解決されて core と揃う。条件に依らず全体を strict にしたい場合は `@nase/vite-plugin/production-strict` を使う（2.3節参照）。`nase/dev` と明示的に import するだけでは revision 内部の再構築には伝播しない。
 - 遷移の外部副作用は undo されない。undo で state に再入すると、観測された再入では `when` ハンドラは再実行される。ただし同一 microtask 内の往復は通知 batching で潰れ、handler は再起動しない。ドキュメント / editor 系 Machine 向きで、効果駆動の Machine には向かない。
 
+### 4.6 Router（`packages/router`・opt-in）
+
+`navigate` の遷移先は現在URL基準で相対解決する（`#section` / `?tab=2` / `""` / `add` / `../up` はブラウザのURL解決と同じ意味論。`/` 始まりは絶対pathとしてそのまま使う）。`matchRoute` と `sync` は絶対URLの照合・同期で、相対解決はしない。
+
 ---
 
 ## 5. リファレンス実装例（動作確認用サンプル）

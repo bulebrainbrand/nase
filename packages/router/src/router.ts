@@ -39,10 +39,18 @@ function resolveNext(
   return next;
 }
 
+function resolveRelative(to: string, currUrl: string): string {
+  if (to.startsWith("/")) {
+    return to;
+  }
+  const resolved = new URL(to, `http://nase.invalid${currUrl}`);
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+}
+
 function transitionsFor(compiled: readonly CompiledRoute[]) {
   return {
     navigate: (curr: RuntimeSnapshot, to: string, options?: NavigateOptions) =>
-      resolveNext(compiled, to, options?.replace === true, curr),
+      resolveNext(compiled, resolveRelative(to, curr.value.url), options?.replace === true, curr),
     sync: (curr: RuntimeSnapshot, url: string) => resolveNext(compiled, url, false, curr),
   };
 }
