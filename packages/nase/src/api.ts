@@ -1,3 +1,4 @@
+import { attachSession, decideAttach, type AttachListener } from "./attach";
 import type {
   ActionsByState,
   Machine,
@@ -49,11 +50,6 @@ export interface CreateMachine {
   ) => Machine<Snapshot<ValueByState, Extra>, ActionsByState<ValueByState, T, Extra>>;
 }
 
-type Listener<SnapshotType> = {
-  update: (snapshot: SnapshotType) => void;
-  snapshot: SnapshotType;
-};
-
 function sameSnapshot(a: object, b: object): boolean {
   const aKeys = Object.keys(a);
   const bKeys = Object.keys(b);
@@ -88,7 +84,7 @@ function createMachineInstance<
 
   runAssert(initial);
   let current = initial;
-  const listeners = new Set<Listener<InstanceSnapshot>>();
+  const listeners = new Set<AttachListener<InstanceSnapshot>>();
   const actionMap: ActionMap = Object.create(null);
   let flushScheduled = false;
 
@@ -105,6 +101,9 @@ function createMachineInstance<
     queueMicrotask(() => {
       flushScheduled = false;
       for (const listener of Array.from(listeners)) {
+        if (!listeners.has(listener) || !decideAttach(listener.phase, "flushTurn").deliver) {
+          continue;
+        }
         const snapshot = current;
         if (sameSnapshot(listener.snapshot, snapshot)) {
           continue;
@@ -158,33 +157,18 @@ function createMachineInstance<
   const attach = (
     user: User<InstanceSnapshot, InstanceActions>,
     externalSignal?: AbortSignal,
-  ): (() => void) => {
-    if (externalSignal?.aborted) {
-      return () => {};
-    }
-    const controller = new AbortController();
-    const handleExternalAbort = () => controller.abort();
-    externalSignal?.addEventListener("abort", handleExternalAbort, { once: true });
-    const update = user(present(current), controller.signal);
-    if (controller.signal.aborted) {
-      return () => {};
-    }
-    const listener: Listener<InstanceSnapshot> = {
-      update: (snapshot) => update(present(snapshot)),
-      snapshot: current,
-    };
-    listeners.add(listener);
-    controller.signal.addEventListener(
-      "abort",
-      () => {
-        listeners.delete(listener);
-        externalSignal?.removeEventListener("abort", handleExternalAbort);
+  ): (() => void) =>
+    attachSession(user, externalSignal, {
+      initial: () => current,
+      present,
+      register: (listener) => {
+        listeners.add(listener);
       },
-      { once: true },
-    );
-    update(present(current));
-    return () => controller.abort();
-  };
+      prepare: () => current,
+      release: (listener) => {
+        listeners.delete(listener);
+      },
+    });
 
   return {
     actions: actionMap as InstanceActions,
