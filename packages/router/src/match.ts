@@ -159,14 +159,27 @@ function compileRoute(name: string, pattern: string): CompiledRoute {
   };
 }
 
-function compareRoutes(left: CompiledRoute, right: CompiledRoute): number {
-  const shared = Math.min(left.ranks.length, right.ranks.length);
+export function compareRanks(left: readonly number[], right: readonly number[]): number {
+  //@ verify
+  //@ ensures \result === 0 <==> (left.length === right.length && forall(k: nat, k < left.length ==> left[k] === right[k]))
+  //@ ensures \result < 0 <==> (exists(i: nat, i < left.length && i < right.length && forall(k: nat, k < i ==> left[k] === right[k]) && left[i] > right[i]) || (forall(k: nat, k < left.length && k < right.length ==> left[k] === right[k]) && left.length > right.length))
+  //@ ensures \result > 0 <==> (exists(i: nat, i < left.length && i < right.length && forall(k: nat, k < i ==> left[k] === right[k]) && left[i] < right[i]) || (forall(k: nat, k < left.length && k < right.length ==> left[k] === right[k]) && left.length < right.length))
+  const shared = Math.min(left.length, right.length);
   for (let index = 0; index < shared; index += 1) {
-    if (left.ranks[index] !== right.ranks[index]) {
-      return right.ranks[index] - left.ranks[index];
+    //@ invariant 0 <= index && index <= shared
+    //@ invariant shared <= left.length && shared <= right.length
+    //@ invariant shared === left.length || shared === right.length
+    //@ invariant forall(k: nat, k < index ==> left[k] === right[k])
+    //@ decreases shared - index
+    if (left[index] !== right[index]) {
+      return right[index] - left[index];
     }
   }
-  return right.ranks.length - left.ranks.length;
+  return right.length - left.length;
+}
+
+function compareRoutes(left: CompiledRoute, right: CompiledRoute): number {
+  return compareRanks(left.ranks, right.ranks);
 }
 
 export function compileRoutes<R extends RouterRoutes>(routes: R): CompiledRoute[] {

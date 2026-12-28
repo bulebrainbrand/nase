@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { matchRoute } from "../src/match";
+import { compareRanks, matchRoute } from "../src/match";
 
 const routes = {
   home: "/",
@@ -303,5 +303,25 @@ describe("matchRoute", () => {
       expect(Object.hasOwn(params, "__proto__")).toBe(true);
       expect(params.__proto__).toBe("value");
     }
+  });
+});
+
+describe("compareRanks", () => {
+  it("returns zero for equal ranks", () => {
+    expect(compareRanks([], [])).toBe(0);
+    expect(compareRanks([2, 1, 0], [2, 1, 0])).toBe(0);
+  });
+
+  it("puts the higher rank first at the first difference", () => {
+    expect(compareRanks([2, 1], [1, 2])).toBeLessThan(0);
+    expect(compareRanks([1, 2], [2, 1])).toBeGreaterThan(0);
+    expect(compareRanks([2, 0], [2, 1])).toBeGreaterThan(0);
+  });
+
+  it("puts the longer ranks first when one is a prefix of the other", () => {
+    expect(compareRanks([2, 1, 0], [2, 1])).toBeLessThan(0);
+    expect(compareRanks([2, 1], [2, 1, 0])).toBeGreaterThan(0);
+    expect(compareRanks([2], [])).toBeLessThan(0);
+    expect(compareRanks([], [2])).toBeGreaterThan(0);
   });
 });
