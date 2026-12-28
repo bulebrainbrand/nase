@@ -83,14 +83,32 @@ export function createHistoryUser<SnapshotType extends RouterHistorySnapshot, A>
   };
 }
 
+const attachedHistories = new WeakMap<object, WeakSet<Window>>();
+
 export function attachHistory<R extends RouterRoutes>(
   router: RouterMachine<R>,
   win: Window = window,
 ): () => void {
-  return router.attach(
+  let windows = attachedHistories.get(router);
+  if (windows?.has(win)) {
+    throw new Error("attachHistory: this router is already attached to this window");
+  }
+  const detach = router.attach(
     createHistoryUser<RouterSnapshot<R>, RouterActionsMap<R>>(
       win,
       () => router.actions[router.getSnapshot().state],
     ),
   );
+  windows ??= new WeakSet();
+  windows.add(win);
+  attachedHistories.set(router, windows);
+  let detached = false;
+  return () => {
+    if (detached) {
+      return;
+    }
+    detached = true;
+    windows.delete(win);
+    detach();
+  };
 }
