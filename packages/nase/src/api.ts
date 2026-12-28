@@ -101,7 +101,7 @@ function createMachineInstance<
     queueMicrotask(() => {
       flushScheduled = false;
       for (const listener of Array.from(listeners)) {
-        if (!listeners.has(listener) || !decideAttach(listener.phase, "flushTurn").deliver) {
+        if (!decideAttach(listener.phase, "flushTurn").deliver) {
           continue;
         }
         const snapshot = current;

@@ -5,6 +5,7 @@ import {
   type AttachDecision,
   type AttachEvent,
   type AttachHooks,
+  type AttachListener,
   type AttachPhase,
 } from "../src/attach";
 import { defineMachine, type Snapshot } from "../src/index";
@@ -358,6 +359,45 @@ describe("attachSession shell", () => {
     abort.mockRestore();
     expect(release).toHaveBeenCalledTimes(1);
     expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("reaches the closed phase after detach, prepare throw, and first update throw", () => {
+    const captured: AttachListener<ShellSnapshot>[] = [];
+    const register = (listener: AttachListener<ShellSnapshot>): void => {
+      captured.push(listener);
+    };
+
+    const detach = attachSession(() => () => {}, undefined, shellHooks({ register }));
+    expect(captured[0].phase).toBe("attached");
+    detach();
+    expect(captured[0].phase).toBe("closed");
+
+    const prepareFailure = new Error("prepare failed");
+    expect(() =>
+      attachSession(
+        () => () => {},
+        undefined,
+        shellHooks({
+          register,
+          prepare: () => {
+            throw prepareFailure;
+          },
+        }),
+      ),
+    ).toThrow(prepareFailure);
+    expect(captured[1].phase).toBe("closed");
+
+    const firstUpdateFailure = new Error("first update failed");
+    expect(() =>
+      attachSession(
+        () => () => {
+          throw firstUpdateFailure;
+        },
+        undefined,
+        shellHooks({ register }),
+      ),
+    ).toThrow(firstUpdateFailure);
+    expect(captured[2].phase).toBe("closed");
   });
 });
 

@@ -1,26 +1,10 @@
 {
-  "1801guw8sdj": {
-    "reason": "releasing and closed are indistinguishable from outside the session: close is already a no-op in both and no delivery or registration can follow",
-    "where": "packages/nase/src/attach.ts:137:36 \"releaseFinished\" -> \"\""
-  },
-  "1lle6imtczr": {
-    "reason": "notify delivery requires both membership and attached phase; under the session invariant the two always agree, so weakening the conjunction is unobservable",
-    "where": "packages/nase/src/api.ts:104:13 !listeners.has(listener) || !decideAttach(listener.phase, \"… -> (!listeners.has(listener) && !decideAttach(listener.phase, …"
-  },
-  "1tbc3shiehr": {
-    "reason": "releasing and closed are indistinguishable from outside the session: close is already a no-op in both and no delivery or registration can follow",
-    "where": "packages/nase/src/attach.ts:136:15 { setPhase(decideAttach(phase, \"releaseFinished\").phase); } -> {}"
-  },
   "2cf3zkgtkxl": {
-    "reason": "a released listener is in closed phase, so the notify phase check already makes it undeliverable; retaining it in the set is unobservable",
+    "reason": "delivery-equivalent because a released listener is in closed phase and the notify phase check already makes it undeliverable, but delete is load-bearing for resource management: it prevents retaining the update closure and snapshot after detach and keeps flush scans proportional to live listeners",
     "where": "packages/nase/src/api.ts:168:30 { listeners.delete(listener); } -> {}"
   },
-  "2f6eifkls": {
-    "reason": "releasing and closed are indistinguishable from outside the session: close is already a no-op in both and no delivery or registration can follow",
-    "where": "packages/nase/src/attach.ts:137:7 setPhase(decideAttach(phase, \"releaseFinished\").phase); -> ;"
-  },
   "opmcoama7a": {
-    "reason": "a released listener is in closed phase, so the notify phase check already makes it undeliverable; retaining it in the set is unobservable",
+    "reason": "delivery-equivalent because a released listener is in closed phase and the notify phase check already makes it undeliverable, but delete is load-bearing for resource management: it prevents retaining the update closure and snapshot after detach and keeps flush scans proportional to live listeners",
     "where": "packages/nase/src/api.ts:169:9 listeners.delete(listener); -> ;"
   }
 }
