@@ -55,11 +55,13 @@ type Listener<SnapshotType> = {
 };
 
 function sameSnapshot(a: object, b: object): boolean {
-  const aEntries = Object.entries(a);
-  const bEntries = new Map(Object.entries(b));
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
   return (
-    aEntries.length === bEntries.size &&
-    aEntries.every(([key, value]) => Object.is(value, bEntries.get(key)))
+    aKeys.length === bKeys.length &&
+    aKeys.every(
+      (key) => Object.hasOwn(b, key) && Object.is(Reflect.get(a, key), Reflect.get(b, key)),
+    )
   );
 }
 
