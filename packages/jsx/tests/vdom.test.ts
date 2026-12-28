@@ -273,6 +273,37 @@ describe("vdom", () => {
     expect(input.disabled).toBe(false);
   });
 
+  it("clears value when patched to undefined or false", () => {
+    const prev = h("input", { value: "x" });
+    const container = mountIn(prev);
+    const input = container.querySelector("input")!;
+
+    const undefinedNext = h("input", { value: undefined });
+    patch(prev, undefinedNext, container);
+
+    expect(input.value).toBe("");
+    expect(input.hasAttribute("value")).toBe(false);
+
+    const falseNext = h("input", { value: false });
+    patch(undefinedNext, falseNext, container);
+
+    expect(input.value).toBe("");
+    expect(input.hasAttribute("value")).toBe(false);
+
+    const textareaPrev = h("textarea", { value: "x" });
+    const textareaContainer = mountIn(textareaPrev);
+    const textarea = textareaContainer.querySelector("textarea")!;
+
+    patch(textareaPrev, h("textarea", { value: undefined }), textareaContainer);
+
+    expect(textarea.value).toBe("");
+
+    const falseContainer = mountIn(h("input", { value: false }));
+    const falseInput = falseContainer.querySelector("input")!;
+
+    expect(falseInput.value).toBe("");
+  });
+
   it("applies style strings, objects and removals", () => {
     const prev = h("div", { style: "color: red;" });
     const container = mountIn(prev);
