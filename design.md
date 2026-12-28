@@ -397,7 +397,7 @@ machine.actions.editing.undo();
 
 `navigate` の遷移先は現在URL基準で相対解決する（`#section` / `?tab=2` / `""` / `add` / `../up` はブラウザのURL解決と同じ意味論。`/` 始まりは絶対pathとしてそのまま使う）。`matchRoute` と `sync` は絶対URLの照合・同期で、相対解決はしない。
 
-pattern segment は canonical 化の後に percent decode する。static segment の値だけでなく param 名も decode したものが `params` のキーになる（`/:?` の param 名は `?`、`/:a%20b` の param 名は `a b`、`/:caf%C3%A9` の param 名は `café`）。型側の param 名は pattern 文字列からそのまま取るため、`%XX` を含む param 名では型のキーと実行時のキーがずれる。
+pattern segment は canonical 化の後に percent decode する。static segment の値だけでなく param 名も decode したものが `params` のキーになる（`/:?` の param 名は `?`、`/:a b` の param 名は `a b`、`/:café` の param 名は `café`）。param 名に `%` は含められない。型エラーになり、型を迂回した場合は実行時に throw する。decode 済みの名前をそのまま書く。
 
 route の優先順位は segment rank（static=2、必須param=1、optional param=0）の左からの辞書式比較で決まり、prefix が同点なら長い route が勝つ。root `/` は rank `[2]` として扱う。rank が完全同点の route 同士だけ、登録順が勝敗を決める。ここでいう登録順は `Object.keys(routes)` の順序である。通常の文字列名では定義順と一致するが、`"1"`、`"2"`、`"10"` のような整数風の route 名は JavaScript の own property 順序により数値の昇順で先に並び、オブジェクトリテラルに書いた順序とは一致しない。
 
