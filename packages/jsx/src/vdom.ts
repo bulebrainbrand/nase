@@ -325,7 +325,7 @@ function setProp(el: HTMLElement, name: string, prev: unknown, next: unknown): v
     return;
   }
   if (name === "htmlFor") {
-    if (next === null || next === undefined) {
+    if (next === null || next === undefined || next === false) {
       el.removeAttribute("for");
     } else {
       el.setAttribute("for", String(next));
