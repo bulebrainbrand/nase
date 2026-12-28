@@ -1,0 +1,28 @@
+name: LemmaScript
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: dafny-lang/setup-dafny-action@v1
+        with:
+          dafny-version: "4.11.0"
+      - run: dafny --version
+      - run: npm run verify:lemmascript
+      - name: Check generated proofs are up to date
+        run: |
+          git diff --exit-code -- .lemmascript/proofs
+          test -z "$(git status --porcelain -- .lemmascript/proofs)"
