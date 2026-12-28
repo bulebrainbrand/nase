@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   compareRanks,
+  compareIndexedRoutes,
   compileRoutes,
   firstMatchIndex,
   matchRoute,
+  indexRoutes,
   matchesSegments,
   paramEntries,
+  sortIndexedRoutes,
+  unindexRoutes,
 } from "../src/match";
 
 const routes = {
@@ -360,6 +364,36 @@ describe("compileRoutes", () => {
       second: "/:c/b",
     } as const);
     expect(compiled.map((route) => route.name)).toEqual(["fixed", "param", "first", "second"]);
+  });
+});
+
+describe("indexed routes", () => {
+  const compiled = compileRoutes({
+    param: "/:left/b",
+    first: "/:a/b",
+    fixed: "/a/:right",
+    second: "/:c/b",
+  } as const);
+
+  it("compares by rank first and registration index on complete ties", () => {
+    const indexed = indexRoutes(compiled);
+    expect(indexed.map((entry) => entry.registrationIndex)).toEqual([0, 1, 2, 3]);
+    expect(compareIndexedRoutes(indexed[0], indexed[1])).toBeLessThan(0);
+    expect(compareIndexedRoutes(indexed[1], indexed[0])).toBeGreaterThan(0);
+    expect(compareIndexedRoutes(indexed[1], indexed[2])).toBeLessThan(0);
+    expect(compareIndexedRoutes(indexed[2], indexed[1])).toBeGreaterThan(0);
+    expect(compareIndexedRoutes(indexed[1], indexed[1])).toBe(0);
+  });
+
+  it("sorts indexed routes and unindexes back to compiled routes", () => {
+    const indexed = indexRoutes(compiled);
+    const reversed = [...indexed].reverse();
+    const sorted = sortIndexedRoutes(reversed);
+    expect(sorted.map((entry) => entry.route.name)).toEqual(["fixed", "param", "first", "second"]);
+    expect(unindexRoutes(sorted)).toEqual(compiled);
+    expect(indexRoutes([])).toEqual([]);
+    expect(sortIndexedRoutes([])).toEqual([]);
+    expect(unindexRoutes([])).toEqual([]);
   });
 });
 
