@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { compareRanks, matchRoute } from "../src/match";
+import { compareRanks, compileRoutes, matchRoute } from "../src/match";
 
 const routes = {
   home: "/",
@@ -186,7 +186,7 @@ describe("matchRoute", () => {
     expect(snapshot.value.url).toBe("//articles/4");
   });
 
-  it("matches decoded static pattern segments", () => {
+  it("matches decoded pattern segments and parameter names", () => {
     const encoded = {
       greeting: "/hello%20world",
       price: "/price/100%25",
@@ -196,6 +196,12 @@ describe("matchRoute", () => {
     expect(matchRoute(encoded, "/hello%20world").state).toBe("greeting");
     expect(matchRoute(encoded, "/price/100%25").state).toBe("price");
     expect(matchRoute(encoded, "/caf%C3%A9").state).toBe("cafe");
+    expect(matchRoute({ spaced: "/:a%20b" } as const, "/value").value.params).toEqual({
+      "a b": "value",
+    });
+    expect(matchRoute({ cafe: "/:caf%C3%A9" } as const, "/value").value.params).toEqual({
+      café: "value",
+    });
   });
 
   it("canonicalizes route patterns before matching", () => {
@@ -284,6 +290,19 @@ describe("matchRoute", () => {
     expect(reversed.state).toBe("fixed");
   });
 
+  it("breaks complete ties by Object.keys order for integer-like route names", () => {
+    const snapshot = matchRoute({ 2: "/:a", 10: "/:b", 1: "/:c" } as const, "/value");
+    expect(snapshot.state).toBe("1");
+  });
+
+  it("does not treat a bare question mark or a static question mark as optional", () => {
+    expect(matchRoute({ bare: "/:?" } as const, "/value").value.params).toEqual({ "?": "value" });
+    expect(matchRoute({ bare: "/:?" } as const, "/").state).toBe("notFound");
+    expect(matchRoute({ fixed: "/ab?" } as const, "/ab%3F").state).toBe("fixed");
+    expect(matchRoute({ fixed: "/ab?" } as const, "/ab?").state).toBe("notFound");
+    expect(matchRoute({ fixed: "/ab?" } as const, "/").state).toBe("notFound");
+  });
+
   it("rejects optional parameters that are not trailing", () => {
     expect(() => matchRoute({ bad: "/:lang?/about" } as const, "/about")).toThrow(
       'Optional parameters must be trailing segments in route "bad": /:lang?/about',
@@ -303,6 +322,14 @@ describe("matchRoute", () => {
       expect(Object.hasOwn(params, "__proto__")).toBe(true);
       expect(params.__proto__).toBe("value");
     }
+  });
+});
+
+describe("compileRoutes", () => {
+  it("compiles parameter segments with decoded names", () => {
+    expect(compileRoutes({ spaced: "/:a%20b" } as const)[0].segments).toEqual([
+      { kind: "param", name: "a b", optional: false },
+    ]);
   });
 });
 

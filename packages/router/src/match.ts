@@ -142,7 +142,7 @@ function compileRoute(name: string, pattern: string): CompiledRoute {
     segment.startsWith(":")
       ? {
           kind: "param",
-          name: segment.slice(1),
+          name: decodeSegment(segment.slice(1)),
           optional: index >= canonical.length - optionalCount,
         }
       : { kind: "static", value: decodeSegment(segment) },
