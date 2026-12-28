@@ -186,7 +186,7 @@ describe("matchRoute", () => {
     expect(snapshot.value.url).toBe("//articles/4");
   });
 
-  it("matches decoded static pattern segments", () => {
+  it("matches decoded pattern segments and parameter names", () => {
     const encoded = {
       greeting: "/hello%20world",
       price: "/price/100%25",
@@ -196,6 +196,9 @@ describe("matchRoute", () => {
     expect(matchRoute(encoded, "/hello%20world").state).toBe("greeting");
     expect(matchRoute(encoded, "/price/100%25").state).toBe("price");
     expect(matchRoute(encoded, "/caf%C3%A9").state).toBe("cafe");
+    expect(matchRoute({ spaced: "/:a%20b" } as const, "/value").value.params).toEqual({
+      "a b": "value",
+    });
   });
 
   it("canonicalizes route patterns before matching", () => {
@@ -292,7 +295,8 @@ describe("matchRoute", () => {
   it("does not treat a bare question mark or a static question mark as optional", () => {
     expect(matchRoute({ bare: "/:?" } as const, "/value").value.params).toEqual({ "?": "value" });
     expect(matchRoute({ bare: "/:?" } as const, "/").state).toBe("notFound");
-    expect(matchRoute({ fixed: "/ab?" } as const, "/ab?").state).toBe("fixed");
+    expect(matchRoute({ fixed: "/ab?" } as const, "/ab%3F").state).toBe("fixed");
+    expect(matchRoute({ fixed: "/ab?" } as const, "/ab?").state).toBe("notFound");
     expect(matchRoute({ fixed: "/ab?" } as const, "/").state).toBe("notFound");
   });
 
