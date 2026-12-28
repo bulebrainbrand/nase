@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { compareRanks, matchRoute } from "../src/match";
+import { compareRanks, compileRoutes, matchRoute, selectRoute } from "../src/match";
 
 const routes = {
   home: "/",
@@ -284,6 +284,18 @@ describe("matchRoute", () => {
     expect(reversed.state).toBe("fixed");
   });
 
+  it("breaks complete ties by Object.keys order for integer-like route names", () => {
+    const snapshot = matchRoute({ 2: "/:a", 10: "/:b", 1: "/:c" } as const, "/value");
+    expect(snapshot.state).toBe("1");
+  });
+
+  it("does not treat a bare question mark or a static question mark as optional", () => {
+    expect(matchRoute({ bare: "/:?" } as const, "/value").value.params).toEqual({ "?": "value" });
+    expect(matchRoute({ bare: "/:?" } as const, "/").state).toBe("notFound");
+    expect(matchRoute({ fixed: "/ab?" } as const, "/ab?").state).toBe("fixed");
+    expect(matchRoute({ fixed: "/ab?" } as const, "/").state).toBe("notFound");
+  });
+
   it("rejects optional parameters that are not trailing", () => {
     expect(() => matchRoute({ bad: "/:lang?/about" } as const, "/about")).toThrow(
       'Optional parameters must be trailing segments in route "bad": /:lang?/about',
@@ -303,6 +315,15 @@ describe("matchRoute", () => {
       expect(Object.hasOwn(params, "__proto__")).toBe(true);
       expect(params.__proto__).toBe("value");
     }
+  });
+});
+
+describe("selectRoute", () => {
+  it("selects the minimum rank even when compiled routes are not sorted", () => {
+    const compiled = compileRoutes({ param: "/:left/b", fixed: "/a/:right" } as const);
+    expect(selectRoute([...compiled].reverse(), ["a", "b"])?.name).toBe("fixed");
+    expect(selectRoute(compiled, ["missing", "b"])?.name).toBe("param");
+    expect(selectRoute(compiled, ["a"])).toBeNull();
   });
 });
 

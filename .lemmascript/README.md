@@ -27,3 +27,27 @@ npx --yes --package=lemmascript@0.6.25 lsc regen --backend=dafny <file.ts>
 ## 注意
 
 証明は理想化された整数モデルに対するもので、JavaScript の浮動小数点（丸め、`NaN`、`Infinity`）はモデルに入っていない。検証できる TypeScript 構文にもサブセット制約がある。
+
+## router 証明の範囲
+
+`packages/router/src/match.ts` の証明は、canonical 化済み segment 列から先を対象にする。
+
+証明内:
+
+- optional marker の除去（optional が末尾に並ぶという前提の下）
+- canonical segment から `RouteSegment` への変換。static segment の値は `decodeSegment(canonical[k])` と等しいことまでで、`decodeSegment` 本体は `//@ extern` として決定的な外部関数に置く
+- segment rank（static=2、必須param=1、optional param=0）と、空 segment 列に対する root rank `[2]`
+- rank 列比較の特徴付けと全順序性
+- `matchesSegments` の健全性・完全性（長さ範囲と static segment 全一致と同値）
+- `selectRoute` が、与えられた compiled route 列の中でマッチする最小 rank の route を選び、完全同点では列の中で最も早いものを選ぶこと
+- compiled route 列を置換しても、勝者の rank と「マッチなし」は変わらず、最小 rank のマッチが一意なら勝者そのものも変わらないこと（`match.dfy` の Dafny 補題）
+
+証明外:
+
+- WHATWG URL による canonical 化、percent decode 本体、query / hash の解釈
+- pattern 文字列から canonical segment 列までの変換そのもの。optional が末尾制約を満たすことの検査も含む
+- `Object.keys(routes)` の順序。登録順はこの順序として定義し、整数風 route 名では定義順とずれる（`design.md` 4.6 節）
+- params オブジェクトの構築。param entries の列挙順と null-prototype オブジェクトへの代入はテストで固定する
+- Vue Router との等価性。rank の意図そのものは証明の前提であり、証明は意図への適合を示す
+
+`.lemmascript/router-ranking.ts` は rank 列のペアに対する性質だけを述べる。router 全体の勝者に関する主張は `match.ts` の契約と `match.dfy` の補題が担う。

@@ -43,7 +43,7 @@ method totality(a: seq<int>, b: seq<int>) returns (res: bool)
   return ((ab <= 0) || (ba <= 0));
 }
 
-method insertionOrderIndependence(a: seq<int>, b: seq<int>) returns (res: bool)
+method pairwiseRankWinnerDoesNotDependOnArgumentOrder(a: seq<int>, b: seq<int>) returns (res: bool)
   ensures (res == true)
 {
   var ab := compareRanks(a, b);
@@ -54,7 +54,7 @@ method insertionOrderIndependence(a: seq<int>, b: seq<int>) returns (res: bool)
   return ((ab == 0) || (aWins == !(bWins)));
 }
 
-method tieBreaksByRegistrationOrder(a: seq<int>, b: seq<int>) returns (res: bool)
+method pairwiseRankTieLeavesWinnerToArgumentOrder(a: seq<int>, b: seq<int>) returns (res: bool)
   ensures (res == true)
 {
   var ab := compareRanks(a, b);

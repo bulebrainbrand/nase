@@ -90,6 +90,7 @@ function pathSegments(path: string): string[] {
   return path.split("/").filter((segment) => segment.length > 0);
 }
 
+//@ extern
 function decodeSegment(segment: string): string {
   try {
     return decodeURIComponent(segment);
@@ -122,60 +123,148 @@ function parseUrl(input: string): ParsedUrl {
   };
 }
 
-function compileRoute(name: string, pattern: string): CompiledRoute {
+export function isOptionalSegment(segment: string): boolean {
+  //@ verify
+  //@ ensures \result === (segment.startsWith(":") && segment.endsWith("?") && segment.length > 2)
+  return segment.startsWith(":") && segment.endsWith("?") && segment.length > 2;
+}
+
+function optionalCountForPatternSegments(
+  name: string,
+  pattern: string,
+  segments: readonly string[],
+): number {
   let optionalCount = 0;
-  const stripped = pathSegments(pattern).map((segment) => {
-    const optional = segment.startsWith(":") && segment.endsWith("?") && segment.length > 2;
-    if (optional) {
+  for (const segment of segments) {
+    if (isOptionalSegment(segment)) {
       optionalCount += 1;
-      return segment.slice(0, -1);
-    }
-    if (optionalCount > 0) {
+    } else if (optionalCount > 0) {
       throw new Error(
         `Optional parameters must be trailing segments in route "${name}": ${pattern}`,
       );
     }
-    return segment;
-  });
-  const canonical = pathSegments(canonicalPath(`/${stripped.join("/")}`));
-  const segments = canonical.map<RouteSegment>((segment, index) =>
-    segment.startsWith(":")
-      ? {
-          kind: "param",
-          name: segment.slice(1),
-          optional: index >= canonical.length - optionalCount,
-        }
-      : { kind: "static", value: decodeSegment(segment) },
-  );
-  const ranks =
-    segments.length === 0
-      ? [2]
-      : segments.map((segment) => (segment.kind === "static" ? 2 : segment.optional ? 0 : 1));
-  return {
-    name,
-    segments,
-    ranks,
-    optionalCount,
-  };
+  }
+  return optionalCount;
 }
 
+export function stripOptionalMarkers(segments: readonly string[], optionalCount: number): string[] {
+  //@ verify
+  //@ requires 0 <= optionalCount && optionalCount <= segments.length
+  //@ requires forall(k: nat, k < segments.length - optionalCount ==> isOptionalSegment(segments[k]) === false)
+  //@ requires forall(k: nat, segments.length - optionalCount <= k && k < segments.length ==> isOptionalSegment(segments[k]) === true && segments[k].length > 2)
+  //@ ensures \result.length === segments.length
+  //@ ensures forall(k: nat, k < segments.length - optionalCount ==> \result[k] === segments[k])
+  //@ ensures forall(k: nat, segments.length - optionalCount <= k && k < segments.length ==> \result[k] === segments[k].slice(0, segments[k].length - 1))
+  const stripped: string[] = [];
+  let index = 0;
+  while (index < segments.length) {
+    //@ invariant 0 <= index && index <= segments.length
+    //@ invariant stripped.length === index
+    //@ invariant forall(k: nat, k < index && k < segments.length - optionalCount ==> stripped[k] === segments[k])
+    //@ invariant forall(k: nat, segments.length - optionalCount <= k && k < index ==> stripped[k] === segments[k].slice(0, segments[k].length - 1))
+    //@ decreases segments.length - index
+    const segment = segments[index];
+    stripped.push(index >= segments.length - optionalCount ? segment.slice(0, -1) : segment);
+    index += 1;
+  }
+  return stripped;
+}
+
+export function segmentsForCanonical(
+  canonical: readonly string[],
+  optionalCount: number,
+): RouteSegment[] {
+  //@ verify
+  //@ requires 0 <= optionalCount && optionalCount <= canonical.length
+  //@ ensures \result.length === canonical.length
+  //@ ensures forall(k: nat, k < canonical.length && canonical[k].startsWith(":") ==> \result[k].kind === "param" && \result[k].name === canonical[k].slice(1) && \result[k].optional === (k >= canonical.length - optionalCount))
+  //@ ensures forall(k: nat, k < canonical.length && !canonical[k].startsWith(":") ==> \result[k].kind === "static" && \result[k].value === decodeSegment(canonical[k]))
+  const segments: RouteSegment[] = [];
+  let index = 0;
+  while (index < canonical.length) {
+    //@ invariant 0 <= index && index <= canonical.length
+    //@ invariant segments.length === index
+    //@ invariant forall(k: nat, k < index && canonical[k].startsWith(":") ==> segments[k].kind === "param" && segments[k].name === canonical[k].slice(1) && segments[k].optional === (k >= canonical.length - optionalCount))
+    //@ invariant forall(k: nat, k < index && !canonical[k].startsWith(":") ==> segments[k].kind === "static" && segments[k].value === decodeSegment(canonical[k]))
+    //@ decreases canonical.length - index
+    const segment = canonical[index];
+    segments.push(
+      segment.startsWith(":")
+        ? {
+            kind: "param",
+            name: segment.slice(1),
+            optional: index >= canonical.length - optionalCount,
+          }
+        : { kind: "static", value: decodeSegment(segment) },
+    );
+    index += 1;
+  }
+  return segments;
+}
+
+export function rankSegment(segment: RouteSegment): number {
+  //@ verify
+  //@ ensures segment.kind === "static" ==> \result === 2
+  //@ ensures segment.kind === "param" && segment.optional === true ==> \result === 0
+  //@ ensures segment.kind === "param" && segment.optional === false ==> \result === 1
+  if (segment.kind === "static") return 2;
+  return segment.optional ? 0 : 1;
+}
+
+export function ranksForSegments(segments: readonly RouteSegment[]): number[] {
+  //@ verify
+  //@ ensures segments.length === 0 ==> \result.length === 1 && \result[0] === 2
+  //@ ensures segments.length > 0 ==> \result.length === segments.length
+  //@ ensures forall(k: nat, k < segments.length ==> \result[k] === rankSegment(segments[k]))
+  if (segments.length === 0) return [2];
+  const ranks: number[] = [];
+  let index = 0;
+  while (index < segments.length) {
+    //@ invariant 0 <= index && index <= segments.length
+    //@ invariant ranks.length === index
+    //@ invariant forall(k: nat, k < index ==> ranks[k] === rankSegment(segments[k]))
+    //@ decreases segments.length - index
+    ranks.push(rankSegment(segments[index]));
+    index += 1;
+  }
+  return ranks;
+}
+
+function compileRoute(name: string, pattern: string): CompiledRoute {
+  const patternSegments = pathSegments(pattern);
+  const optionalCount = optionalCountForPatternSegments(name, pattern, patternSegments);
+  const stripped = stripOptionalMarkers(patternSegments, optionalCount);
+  const canonical = pathSegments(canonicalPath(`/${stripped.join("/")}`));
+  const segments = segmentsForCanonical(canonical, optionalCount);
+  return { name, segments, ranks: ranksForSegments(segments), optionalCount };
+}
+
+//@ pure
+//@ inline-ensures
+export function compareRanksAt(
+  left: readonly number[],
+  right: readonly number[],
+  index: number,
+): number {
+  //@ verify
+  //@ requires 0 <= index && index <= left.length && index <= right.length
+  //@ decreases left.length + right.length - index
+  //@ ensures \result === 0 <==> (left.length === right.length && forall(k: nat, index <= k && k < left.length ==> left[k] === right[k]))
+  //@ ensures \result < 0 <==> (exists(i: nat, index <= i && i < left.length && i < right.length && forall(k: nat, index <= k && k < i ==> left[k] === right[k]) && left[i] > right[i]) || (forall(k: nat, index <= k && k < left.length && k < right.length ==> left[k] === right[k]) && left.length > right.length))
+  //@ ensures \result > 0 <==> (exists(i: nat, index <= i && i < left.length && i < right.length && forall(k: nat, index <= k && k < i ==> left[k] === right[k]) && left[i] < right[i]) || (forall(k: nat, index <= k && k < left.length && k < right.length ==> left[k] === right[k]) && left.length < right.length))
+  if (index === left.length || index === right.length) return right.length - left.length;
+  if (left[index] !== right[index]) return right[index] - left[index];
+  return compareRanksAt(left, right, index + 1);
+}
+
+//@ pure
+//@ inline-ensures
 export function compareRanks(left: readonly number[], right: readonly number[]): number {
   //@ verify
   //@ ensures \result === 0 <==> (left.length === right.length && forall(k: nat, k < left.length ==> left[k] === right[k]))
   //@ ensures \result < 0 <==> (exists(i: nat, i < left.length && i < right.length && forall(k: nat, k < i ==> left[k] === right[k]) && left[i] > right[i]) || (forall(k: nat, k < left.length && k < right.length ==> left[k] === right[k]) && left.length > right.length))
   //@ ensures \result > 0 <==> (exists(i: nat, i < left.length && i < right.length && forall(k: nat, k < i ==> left[k] === right[k]) && left[i] < right[i]) || (forall(k: nat, k < left.length && k < right.length ==> left[k] === right[k]) && left.length < right.length))
-  const shared = Math.min(left.length, right.length);
-  for (let index = 0; index < shared; index += 1) {
-    //@ invariant 0 <= index && index <= shared
-    //@ invariant shared <= left.length && shared <= right.length
-    //@ invariant shared === left.length || shared === right.length
-    //@ invariant forall(k: nat, k < index ==> left[k] === right[k])
-    //@ decreases shared - index
-    if (left[index] !== right[index]) {
-      return right[index] - left[index];
-    }
-  }
-  return right.length - left.length;
+  return compareRanksAt(left, right, 0);
 }
 
 function compareRoutes(left: CompiledRoute, right: CompiledRoute): number {
@@ -191,29 +280,110 @@ export function compileRoutes<R extends RouterRoutes>(routes: R): CompiledRoute[
     .sort(compareRoutes);
 }
 
-function matchSegments(
+//@ pure
+//@ inline-ensures
+export function matchesSegmentsFrom(
   route: CompiledRoute,
   segments: readonly string[],
-): Record<string, string> | null {
+  index: number,
+): boolean {
+  //@ verify
+  //@ requires 0 <= index && index <= segments.length
+  //@ requires segments.length <= route.segments.length
+  //@ decreases segments.length - index
+  //@ ensures \result === true <==> forall(k: nat, index <= k && k < segments.length && route.segments[k].kind === "static" ==> route.segments[k].value === segments[k])
+  if (index === segments.length) return true;
+  const pattern = route.segments[index];
+  if (pattern.kind === "static" && pattern.value !== segments[index]) return false;
+  return matchesSegmentsFrom(route, segments, index + 1);
+}
+
+//@ pure
+//@ inline-ensures
+export function matchesSegments(route: CompiledRoute, segments: readonly string[]): boolean {
+  //@ verify
+  //@ ensures \result === true <==> (segments.length <= route.segments.length && segments.length >= route.segments.length - route.optionalCount && forall(k: nat, k < segments.length && route.segments[k].kind === "static" ==> route.segments[k].value === segments[k]))
   if (
     segments.length > route.segments.length ||
     segments.length < route.segments.length - route.optionalCount
   ) {
-    return null;
+    return false;
   }
+  return matchesSegmentsFrom(route, segments, 0);
+}
+
+export type ParamEntry = {
+  readonly name: string;
+  readonly value: string;
+};
+
+export function paramEntriesFrom(
+  route: CompiledRoute,
+  segments: readonly string[],
+  index: number,
+): ParamEntry[] {
+  //@ verify
+  //@ requires 0 <= index && index <= segments.length
+  //@ requires segments.length <= route.segments.length
+  //@ decreases segments.length - index
+  if (index === segments.length) return [];
+  const pattern = route.segments[index];
+  const rest = paramEntriesFrom(route, segments, index + 1);
+  return pattern.kind === "param"
+    ? [{ name: pattern.name, value: segments[index] }, ...rest]
+    : rest;
+}
+
+export function paramEntries(route: CompiledRoute, segments: readonly string[]): ParamEntry[] {
+  //@ verify
+  //@ requires segments.length <= route.segments.length
+  return paramEntriesFrom(route, segments, 0);
+}
+
+function paramsFromEntries(entries: readonly ParamEntry[]): Record<string, string> {
   const params = Object.create(null) as Record<string, string>;
-  for (let index = 0; index < segments.length; index += 1) {
-    const pattern = route.segments[index];
-    const segment = segments[index];
-    if (pattern.kind === "static") {
-      if (pattern.value !== segment) {
-        return null;
-      }
-    } else {
-      params[pattern.name] = segment;
-    }
+  for (const entry of entries) {
+    params[entry.name] = entry.value;
   }
   return params;
+}
+
+//@ pure
+//@ inline-ensures
+export function selectRouteFrom(
+  compiled: readonly CompiledRoute[],
+  segments: readonly string[],
+  index: number,
+  best: CompiledRoute | null,
+): CompiledRoute | null {
+  //@ verify
+  //@ requires 0 <= index && index <= compiled.length
+  //@ decreases compiled.length - index
+  //@ ensures \result === null <==> (best === null && forall(k: nat, index <= k && k < compiled.length ==> matchesSegments(compiled[k], segments) === false))
+  //@ ensures \result !== null ==> (\result === best || exists(k: nat, index <= k && k < compiled.length && \result === compiled[k] && matchesSegments(compiled[k], segments) === true))
+  //@ ensures \result !== null && best !== null ==> compareRanks(\result.ranks, best.ranks) <= 0
+  //@ ensures \result !== null && best !== null && \result !== best ==> compareRanks(\result.ranks, best.ranks) < 0
+  //@ ensures \result !== null ==> forall(k: nat, index <= k && k < compiled.length && matchesSegments(compiled[k], segments) === true ==> compareRanks(\result.ranks, compiled[k].ranks) <= 0)
+  if (index === compiled.length) return best;
+  const candidate = compiled[index];
+  const nextBest =
+    matchesSegments(candidate, segments) &&
+    (best === null || compareRanks(candidate.ranks, best.ranks) < 0)
+      ? candidate
+      : best;
+  return selectRouteFrom(compiled, segments, index + 1, nextBest);
+}
+
+//@ pure
+//@ inline-ensures
+export function selectRoute(
+  compiled: readonly CompiledRoute[],
+  segments: readonly string[],
+): CompiledRoute | null {
+  //@ verify
+  //@ ensures \result === null <==> forall(k: nat, k < compiled.length ==> matchesSegments(compiled[k], segments) === false)
+  //@ ensures \result !== null ==> exists(k: nat, k < compiled.length && \result === compiled[k] && matchesSegments(compiled[k], segments) === true && forall(j: nat, j < compiled.length && matchesSegments(compiled[j], segments) === true ==> compareRanks(\result.ranks, compiled[j].ranks) <= 0))
+  return selectRouteFrom(compiled, segments, 0, null);
 }
 
 export function resolveRoute(
@@ -224,21 +394,19 @@ export function resolveRoute(
   const parsed = parseUrl(url);
   const normalizedUrl = `${parsed.path}${parsed.search}${parsed.hash}`;
   const segments = pathSegments(parsed.path).map(decodeSegment);
-  for (const route of compiled) {
-    const params = matchSegments(route, segments);
-    if (params) {
-      return {
-        state: route.name,
-        value: {
-          url: normalizedUrl,
-          path: parsed.path,
-          params,
-          query: parsed.query,
-          hash: parsed.hash,
-          replace,
-        },
-      };
-    }
+  const route = selectRoute(compiled, segments);
+  if (route !== null) {
+    return {
+      state: route.name,
+      value: {
+        url: normalizedUrl,
+        path: parsed.path,
+        params: paramsFromEntries(paramEntries(route, segments)),
+        query: parsed.query,
+        hash: parsed.hash,
+        replace,
+      },
+    };
   }
   return {
     state: "notFound",
