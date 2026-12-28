@@ -177,14 +177,14 @@ export function segmentsForCanonical(
   //@ verify
   //@ requires 0 <= optionalCount && optionalCount <= canonical.length
   //@ ensures \result.length === canonical.length
-  //@ ensures forall(k: nat, k < canonical.length && canonical[k].startsWith(":") ==> \result[k].kind === "param" && \result[k].name === canonical[k].slice(1) && \result[k].optional === (k >= canonical.length - optionalCount))
+  //@ ensures forall(k: nat, k < canonical.length && canonical[k].startsWith(":") ==> \result[k].kind === "param" && \result[k].name === decodeSegment(canonical[k].slice(1)) && \result[k].optional === (k >= canonical.length - optionalCount))
   //@ ensures forall(k: nat, k < canonical.length && !canonical[k].startsWith(":") ==> \result[k].kind === "static" && \result[k].value === decodeSegment(canonical[k]))
   const segments: RouteSegment[] = [];
   let index = 0;
   while (index < canonical.length) {
     //@ invariant 0 <= index && index <= canonical.length
     //@ invariant segments.length === index
-    //@ invariant forall(k: nat, k < index && canonical[k].startsWith(":") ==> segments[k].kind === "param" && segments[k].name === canonical[k].slice(1) && segments[k].optional === (k >= canonical.length - optionalCount))
+    //@ invariant forall(k: nat, k < index && canonical[k].startsWith(":") ==> segments[k].kind === "param" && segments[k].name === decodeSegment(canonical[k].slice(1)) && segments[k].optional === (k >= canonical.length - optionalCount))
     //@ invariant forall(k: nat, k < index && !canonical[k].startsWith(":") ==> segments[k].kind === "static" && segments[k].value === decodeSegment(canonical[k]))
     //@ decreases canonical.length - index
     const segment = canonical[index];
@@ -192,7 +192,7 @@ export function segmentsForCanonical(
       segment.startsWith(":")
         ? {
             kind: "param",
-            name: segment.slice(1),
+            name: decodeSegment(segment.slice(1)),
             optional: index >= canonical.length - optionalCount,
           }
         : { kind: "static", value: decodeSegment(segment) },

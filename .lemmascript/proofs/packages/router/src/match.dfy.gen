@@ -237,7 +237,7 @@ method segmentsForCanonical(canonical: seq<string>, optionalCount: int) returns 
   requires (0 <= optionalCount)
   requires (optionalCount <= |canonical|)
   ensures (|res| == |canonical|)
-  ensures forall k: nat :: ((k < |canonical|) ==> (|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":") ==> ((res[k].param? && (res[k].name == canonical[k][1..])) && (res[k].optional == (k >= (|canonical| - optionalCount)))))
+  ensures forall k: nat :: ((k < |canonical|) ==> (|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":") ==> ((res[k].param? && (res[k].name == decodeSegment(canonical[k][1..]))) && (res[k].optional == (k >= (|canonical| - optionalCount)))))
   ensures forall k: nat :: ((k < |canonical|) ==> !((|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":")) ==> (res[k].static_? && (res[k].value == decodeSegment(canonical[k]))))
 {
   var segments: seq<RouteSegment> := [];
@@ -246,12 +246,12 @@ method segmentsForCanonical(canonical: seq<string>, optionalCount: int) returns 
     invariant (0 <= index)
     invariant (index <= |canonical|)
     invariant (|segments| == index)
-    invariant forall k: nat :: ((k < index) ==> (|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":") ==> ((segments[k].param? && (segments[k].name == canonical[k][1..])) && (segments[k].optional == (k >= (|canonical| - optionalCount)))))
+    invariant forall k: nat :: ((k < index) ==> (|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":") ==> ((segments[k].param? && (segments[k].name == decodeSegment(canonical[k][1..]))) && (segments[k].optional == (k >= (|canonical| - optionalCount)))))
     invariant forall k: nat :: ((k < index) ==> !((|canonical[k]| >= |":"| && canonical[k][..|":"|] == ":")) ==> (segments[k].static_? && (segments[k].value == decodeSegment(canonical[k]))))
     decreases (|canonical| - index)
   {
     var segment := canonical[index];
-    segments := (segments + [(if (|segment| >= |":"| && segment[..|":"|] == ":") then param(segment[1..], (index >= (|canonical| - optionalCount))) else static_(decodeSegment(segment)))]);
+    segments := (segments + [(if (|segment| >= |":"| && segment[..|":"|] == ":") then param(decodeSegment(segment[1..]), (index >= (|canonical| - optionalCount))) else static_(decodeSegment(segment)))]);
     index := (index + 1);
   }
   return segments;
