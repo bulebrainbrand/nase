@@ -1,6 +1,6 @@
 # LemmaScript
 
-[LemmaScript](https://docs.lemmascript.org/) で核関数の不変条件を証明するための実験用ディレクトリ。LemmaScript は Tech Preview で、証明には Dafny が要るため、CI ゲートには入れず手元で回す。
+[LemmaScript](https://docs.lemmascript.org/) で核関数の不変条件を証明するためのディレクトリ。LemmaScript は Tech Preview のため、LemmaScript 0.6.25 と Dafny 4.11.0 にバージョンを固定し、GitHub Actions（`.github/workflows/lemmascript.yaml`）で証明と生成物の鮮度を検証する。
 
 ## 構成
 
@@ -12,7 +12,7 @@
 
 ## 実行
 
-前提: Node.js 22 以上と [Dafny](https://github.com/dafny-lang/dafny) 4.x が `PATH` にあること。
+前提: Node.js 22 以上と [Dafny](https://github.com/dafny-lang/dafny) 4.11.0 が `PATH` にあること。
 
 ```sh
 vp run verify:lemmascript
