@@ -56,6 +56,86 @@ describe("createRouterMachine", () => {
     expect(router.getSnapshot()).toBe(before);
   });
 
+  it("resolves a hash-only navigate against the current url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1?tab=code");
+
+    router.actions.article.navigate("#section");
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.value.url).toBe("/articles/1?tab=code#section");
+  });
+
+  it("resolves a query-only navigate against the current url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1?tab=code#top");
+
+    router.actions.article.navigate("?tab=info");
+
+    expect(router.getSnapshot().value.url).toBe("/articles/1?tab=info");
+  });
+
+  it("resolves an empty navigate against the current url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1?tab=code#top");
+
+    router.actions.article.navigate("");
+
+    expect(router.getSnapshot().value.url).toBe("/articles/1?tab=code");
+  });
+
+  it("resolves a relative path against the current url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1");
+
+    router.actions.article.navigate("2");
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.state).toBe("article");
+    expect(snapshot.state === "article" ? snapshot.value.params.id : null).toBe("2");
+  });
+
+  it("resolves a parent-relative path against the current url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1");
+
+    router.actions.article.navigate("../");
+
+    expect(router.getSnapshot().state).toBe("home");
+    expect(router.getSnapshot().value.url).toBe("/");
+  });
+
+  it("keeps double-slash paths as-is", () => {
+    const router = createRouterMachine(routes);
+
+    router.actions.home.navigate("//articles/7");
+
+    expect(router.getSnapshot().value.url).toBe("//articles/7");
+  });
+
+  it("keeps the snapshot when a relative navigate lands on the current url", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1?tab=code#top");
+    const before = router.getSnapshot();
+
+    router.actions.article.navigate("#top");
+    router.actions.article.navigate("1?tab=code#top");
+
+    expect(router.getSnapshot()).toBe(before);
+  });
+
+  it("marks replacements on relative navigates", () => {
+    const router = createRouterMachine(routes);
+    router.actions.home.navigate("/articles/1");
+
+    router.actions.article.navigate("#section", { replace: true });
+
+    const snapshot = router.getSnapshot();
+    expect(snapshot.value.url).toBe("/articles/1#section");
+    expect(snapshot.state === "article" ? snapshot.value.replace : null).toBe(true);
+  });
+
   it("syncs to an external url", () => {
     const router = createRouterMachine(routes);
 
