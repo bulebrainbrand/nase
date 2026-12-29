@@ -1,0 +1,10 @@
+{
+  "2cf3zkgtkxl": {
+    "reason": "delivery-equivalent because a released listener is in closed phase and the notify phase check already makes it undeliverable, but delete is load-bearing for resource management: it prevents retaining the update closure and snapshot after detach and keeps flush scans proportional to live listeners",
+    "where": "packages/nase/src/api.ts:168:30 { listeners.delete(listener); } -> {}"
+  },
+  "opmcoama7a": {
+    "reason": "delivery-equivalent because a released listener is in closed phase and the notify phase check already makes it undeliverable, but delete is load-bearing for resource management: it prevents retaining the update closure and snapshot after detach and keeps flush scans proportional to live listeners",
+    "where": "packages/nase/src/api.ts:169:9 listeners.delete(listener); -> ;"
+  }
+}
