@@ -1,3 +1,4 @@
+import { attachSession, decideAttach, type AttachListener } from "./attach";
 import type { Machine, SnapshotWithActions, User } from "./machine";
 
 type AnyMachine = Machine<any, any>;
@@ -25,11 +26,6 @@ export type CombinedOf<M extends Record<string, AnyMachine>> = Machine<
   CombinedSnapshot<M>,
   CombinedActions<M>
 >;
-
-type Listener<SnapshotType> = {
-  update: (snapshot: SnapshotType) => void;
-  snapshot: SnapshotType;
-};
 
 type PresentedRecord = Record<string, unknown>;
 
@@ -85,8 +81,9 @@ export function combine<const M extends Record<string, AnyMachine>>(
   const actions = Object.fromEntries(
     entries.map(([key, machine]) => [key, machine.actions]),
   ) as Actions;
-  const listeners = new Set<Listener<Presented>>();
+  const listeners = new Set<AttachListener<Presented>>();
   let sources: AbortController | null = null;
+  let subscribing: AbortController | null = null;
   let flushScheduled = false;
 
   const read = (): Presented => {
@@ -118,6 +115,9 @@ export function combine<const M extends Record<string, AnyMachine>>(
     queueMicrotask(() => {
       flushScheduled = false;
       for (const listener of Array.from(listeners)) {
+        if (!decideAttach(listener.phase, "flushTurn").deliver) {
+          continue;
+        }
         const snapshot = read();
         if (
           entries.every(([key, machine]) =>
@@ -141,58 +141,52 @@ export function combine<const M extends Record<string, AnyMachine>>(
         notify();
       }
     };
-    for (const [, machine] of entries) {
-      machine.attach(sourceUser, controller.signal);
+    const outerSubscribing = subscribing;
+    subscribing = controller;
+    try {
+      for (const [, machine] of entries) {
+        if (sources !== controller) {
+          break;
+        }
+        machine.attach(sourceUser, controller.signal);
+      }
+    } finally {
+      subscribing = outerSubscribing;
     }
-    ready = true;
+    if (sources === controller) {
+      ready = true;
+    }
   };
 
   const unsubscribe = () => {
-    sources!.abort();
+    const controller = sources!;
     sources = null;
+    controller.abort();
   };
 
   const attach = (user: User<Combined, Actions>, externalSignal?: AbortSignal): (() => void) => {
-    if (externalSignal?.aborted) {
-      return () => {};
+    if (subscribing !== null && subscribing === sources) {
+      throw new Error("combine: reentrant attach during source subscription");
     }
-    const controller = new AbortController();
-    const handleExternalAbort = () => controller.abort();
-    externalSignal?.addEventListener("abort", handleExternalAbort, { once: true });
-    let listener: Listener<Presented> | null = null;
-    const release = () => {
-      listeners.delete(listener as Listener<Presented>);
-      externalSignal?.removeEventListener("abort", handleExternalAbort);
-      if (listeners.size === 0 && sources) {
-        unsubscribe();
-      }
-    };
-    controller.signal.addEventListener("abort", release, { once: true });
-    const initial = read();
-    const update = user(present(initial), controller.signal);
-    if (controller.signal.aborted) {
-      return () => {};
-    }
-    listener = {
-      update: (snapshot) => update(present(snapshot)),
-      snapshot: initial,
-    };
-    listeners.add(listener);
-    if (listeners.size === 1) {
-      try {
-        subscribe();
-      } catch (error) {
-        controller.abort();
-        throw error;
-      }
-    }
-    if (controller.signal.aborted) {
-      return () => {};
-    }
-    const latest = read();
-    listener.snapshot = latest;
-    update(present(latest));
-    return () => controller.abort();
+    return attachSession<Presented, SnapshotWithActions<Combined, Actions>>(user, externalSignal, {
+      initial: read,
+      present,
+      register: (listener) => {
+        listeners.add(listener);
+      },
+      prepare: () => {
+        if (listeners.size === 1) {
+          subscribe();
+        }
+        return read();
+      },
+      release: (listener) => {
+        listeners.delete(listener);
+        if (listeners.size === 0) {
+          unsubscribe();
+        }
+      },
+    });
   };
 
   const machine: Machine<Combined, Actions> = {
