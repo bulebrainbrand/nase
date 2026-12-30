@@ -18,7 +18,7 @@ export default defineConfig({
   minimalRelational: true,
   skipHangs: true,
   skipSubsumed: true,
-  timeBudget: 600,
+  timeBudget: 900,
   critical: ["packages/nase/src/**"],
   killMatrix: false,
 });
