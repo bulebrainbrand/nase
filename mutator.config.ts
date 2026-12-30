@@ -2,23 +2,23 @@
 import { defineConfig } from "@mizchi/mutator";
 
 export default defineConfig({
-  include: ["packages/*/src/**/*.ts"],
+  include: ["packages/*/src/**/*.ts", "packages/jsx-adapter/*/src/**/*.ts"],
   exclude: [],
   scope: "node",
   concurrency: 4,
   runner: "auto",
-  arid: { callees: ["metrics.*"] },
+  arid: true,
   experimentalCallgraph: false,
   fullDryRun: true,
   reporters: ["text", "html", "agent"],
   reportDir: ".mutator/report",
-  thresholds: { high: 80, low: 60, break: 50 },
+  thresholds: { high: 80, low: 60, break: 80 },
   failOnSurvived: false,
   typecheck: false,
   minimalRelational: true,
   skipHangs: true,
   skipSubsumed: true,
-  timeBudget: 600,
+  timeBudget: 900,
   critical: ["packages/nase/src/**"],
   killMatrix: false,
 });
