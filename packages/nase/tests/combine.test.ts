@@ -1052,6 +1052,40 @@ describe("combine attach session behavior", () => {
     expect(first.listenerCount()).toBe(0);
   });
 
+  it("returns a no-op detach for an already-aborted reentrant attach during source subscription", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const innerUser = vi.fn(() => () => {});
+    let detachInner: (() => void) | undefined;
+    let combinedRef: Machine<any, any> | undefined;
+    const reentrant: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: (user) => {
+        detachInner = combinedRef!.attach(innerUser, AbortSignal.abort());
+        const update = user({ state: "a", value: 1, actions: {} }, new AbortController().signal);
+        update({ state: "a", value: 1, actions: {} });
+        return () => {};
+      },
+    };
+    const combined = combine({ first: first.machine, reentrant });
+    combinedRef = combined;
+    const updates = vi.fn();
+
+    const detach = combined.attach(() => updates);
+
+    expect(detachInner).toBeTypeOf("function");
+    expect(innerUser).not.toHaveBeenCalled();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detachInner!();
+
+    updates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+    expect(first.listenerCount()).toBe(0);
+  });
+
   it("does not attach remaining sources when detached during subscription and allows a retry", async () => {
     const second = createSource<"x" | "y", string>({ state: "x", value: "one" });
     const external = new AbortController();
@@ -1092,6 +1126,69 @@ describe("combine attach session behavior", () => {
     expect(updates).toHaveBeenCalledTimes(1);
     detachRetry();
     expect(second.listenerCount()).toBe(0);
+  });
+
+  it("does not read the latest snapshot after aborting during subscription", async () => {
+    type SourceSnapshot = { state: "a" | "b"; value: number };
+    let current: SourceSnapshot = { state: "a", value: 1 };
+    let reads = 0;
+    let abortOnce = true;
+    let failLatestRead = true;
+    const listeners = new Set<(snapshot: SourceSnapshot & { actions: NoActions }) => void>();
+    const failure = new Error("snapshot failed");
+    const source: Machine<SourceSnapshot, NoActions> = {
+      actions: {},
+      getSnapshot: () => {
+        reads++;
+        if (failLatestRead && reads === 2) {
+          throw failure;
+        }
+        return current;
+      },
+      attach: (user, signal) => {
+        const update = user({ ...current, actions: {} }, new AbortController().signal);
+        update({ ...current, actions: {} });
+        listeners.add(update);
+        const detach = () => listeners.delete(update);
+        signal?.addEventListener("abort", detach, { once: true });
+        if (abortOnce) {
+          abortOnce = false;
+          external.abort();
+        }
+        return detach;
+      },
+    };
+    const external = new AbortController();
+    const combined = combine({ source });
+    const cleanup = vi.fn();
+    const updates = vi.fn();
+
+    const detach = combined.attach((_initial, signal) => {
+      signal.addEventListener("abort", cleanup);
+      return updates;
+    }, external.signal);
+
+    expect(reads).toBe(1);
+    expect(updates).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(listeners.size).toBe(0);
+    detach();
+
+    failLatestRead = false;
+    const detachRetry = combined.attach(() => updates);
+    expect(reads).toBe(3);
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(listeners.size).toBe(1);
+
+    updates.mockClear();
+    current = { state: "b", value: 2 };
+    for (const listener of Array.from(listeners)) {
+      listener({ ...current, actions: {} });
+    }
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detachRetry();
+    expect(listeners.size).toBe(0);
   });
 
   it("allows reattaching from user cleanup when aborted during subscription", async () => {

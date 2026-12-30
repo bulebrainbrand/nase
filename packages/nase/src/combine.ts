@@ -165,7 +165,7 @@ export function combine<const M extends Record<string, AnyMachine>>(
   };
 
   const attach = (user: User<Combined, Actions>, externalSignal?: AbortSignal): (() => void) => {
-    if (subscribing !== null && subscribing === sources) {
+    if (!externalSignal?.aborted && subscribing !== null && subscribing === sources) {
       throw new Error("combine: reentrant attach during source subscription");
     }
     return attachSession<Presented, SnapshotWithActions<Combined, Actions>>(user, externalSignal, {
@@ -174,11 +174,11 @@ export function combine<const M extends Record<string, AnyMachine>>(
       register: (listener) => {
         listeners.add(listener);
       },
-      prepare: () => {
+      prepare: (listener) => {
         if (listeners.size === 1) {
           subscribe();
         }
-        return read();
+        return listener.phase === "closed" ? listener.snapshot : read();
       },
       release: (listener) => {
         listeners.delete(listener);
