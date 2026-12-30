@@ -60,3 +60,22 @@ npx --yes --package=lemmascript@0.6.25 lsc regen --backend=dafny <file.ts>
 - LemmaScript の整数モデルと翻訳系への信頼。rank は 0..2 と長さ差だけなので浮動小数点誤差は現実的でないが、証明は整数モデルに対するもの
 
 `.lemmascript/router-ranking.ts` は rank 列のペアに対する性質だけを述べる。router 全体の勝者に関する主張は `match.ts` の契約と `match.dfy` の補題が担う。
+
+## attach 証明の範囲
+
+`packages/nase/src/attach-decision.ts` の `decideAttach`（attach ライフサイクルの状態遷移表）を対象にする。殻である `attachSession`（`packages/nase/src/attach.ts`）は `AbortController`・クロージャ・例外・ユーザーコールバックを含むため LemmaScript のサブセットに入らず、判断の核だけを別ファイルに切り出してある。実行時の形は変えていない（`decision` ヘルパーの spread を明示フィールドへ書き換えただけで、意味論は同じ）。
+
+証明内:
+
+- 効果フラグの完全な特徴付け。`callUser` は `idle`＋`start` のときだけ、`registerListener` と `prepare` は `callingUser`＋`userReturned` のときだけ、`callFirstUpdate` は `preparing`＋`prepared` のときだけ、`deliver` は `attached`＋`flushTurn` のときだけ立つ
+- `propagate` は `userThrew` / `prepareThrew` / `firstUpdateThrew` を対応する phase で受けたときだけ立ち、`release` は `propagate` のときか、`callingUser` / `preparing` / `callingFirstUpdate` / `attached` で `closeRequested` を受けたときだけ立つ
+- phase 遷移の特徴付け。遷移表にない (phase, event) の組では phase は変わらず、遷移する組では遷移先が表通りになる。`release` が立つ遷移先は必ず `releasing` である
+- phase の順序（`idle` < `callingUser` < `preparing` < `callingFirstUpdate` < `attached` < `releasing` < `closed`）に対して遷移は単調で、phase が変わる遷移では真に進む。したがって phase は後戻りしない
+- `closed` は吸収状態で、どの event でも `closed` のまま全効果フラグが立たない
+- event 列に対する性質（`attach-decision.dfy` の補題）。任意の event 列を畳んでも phase の順序は単調で、`closed` からは出ず、`callUser` / `registerListener` / `prepare` / `callFirstUpdate` / `release` / `propagate` はそれぞれ高々1回しか立たず、`propagate` の回数は `release` の回数以下である
+
+証明外:
+
+- 殻 `attachSession` の副作用そのもの。`AbortController` の abort 配送順序、cleanup の実行順序（core release 先行）、throw の伝播、detach ハンドルの参照保持、combine の sources 世代管理はテストで固定する
+- 殻が `decideAttach` の判断通りに動くこと。判断と実行の対応はコードレビューとテストの範囲であり、証明は判断表そのものの性質だけを示す
+- LemmaScript の翻訳系への信頼。`decideAttach` は文字列 union と boolean だけを扱うので整数モデルとのずれは現実的でないが、証明は翻訳後の Dafny モデルに対するもの
