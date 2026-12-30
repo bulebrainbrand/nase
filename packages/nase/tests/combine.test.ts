@@ -857,3 +857,776 @@ describe("combine", () => {
     detach();
   });
 });
+
+describe("combine attach session behavior", () => {
+  it("runs cleanup, removes the external listener, and propagates when the user throws", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const external = new AbortController();
+    const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
+    const cleanup = vi.fn();
+    const failure = new Error("user failed");
+    let signal: AbortSignal | undefined;
+
+    expect(() =>
+      combined.attach((_initial, userSignal) => {
+        signal = userSignal;
+        userSignal.addEventListener("abort", cleanup);
+        throw failure;
+      }, external.signal),
+    ).toThrow(failure);
+
+    expect(signal!.aborted).toBe(true);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(removeExternalListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    expect(first.attach).not.toHaveBeenCalled();
+
+    const updates = vi.fn();
+    const detach = combined.attach(() => updates);
+    expect(first.listenerCount()).toBe(1);
+    updates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+  });
+
+  it("releases sources, runs cleanup, and propagates when the first update throws", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const external = new AbortController();
+    const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
+    const cleanup = vi.fn();
+    const failure = new Error("first update failed");
+    let shouldThrow = true;
+    const updates = vi.fn(() => {
+      if (shouldThrow) {
+        throw failure;
+      }
+    });
+
+    expect(() =>
+      combined.attach((_initial, signal) => {
+        signal.addEventListener("abort", cleanup);
+        return updates;
+      }, external.signal),
+    ).toThrow(failure);
+
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(removeExternalListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    expect(first.listenerCount()).toBe(0);
+
+    shouldThrow = false;
+    const detach = combined.attach(() => updates);
+    expect(first.listenerCount()).toBe(1);
+    updates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+  });
+
+  it("tears down partial subscriptions and allows a retry when a source attach throws", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const second = createSource<"x" | "y", string>({ state: "x", value: "one" });
+    const failure = new Error("attach failed");
+    let broken = true;
+    const flaky: Machine<{ state: "x" | "y"; value: string }, NoActions> = {
+      actions: second.machine.actions,
+      getSnapshot: () => second.machine.getSnapshot(),
+      attach: (user, signal) => {
+        if (broken) {
+          throw failure;
+        }
+        return second.machine.attach(user, signal);
+      },
+    };
+    const combined = combine({ first: first.machine, second: flaky });
+    const cleanup = vi.fn();
+    const updates = vi.fn();
+
+    expect(() =>
+      combined.attach((_initial, signal) => {
+        signal.addEventListener("abort", cleanup);
+        return updates;
+      }),
+    ).toThrow(failure);
+
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(updates).not.toHaveBeenCalled();
+    expect(first.listenerCount()).toBe(0);
+    expect(second.listenerCount()).toBe(0);
+
+    broken = false;
+    const detach = combined.attach(() => updates);
+    expect(first.listenerCount()).toBe(1);
+    expect(second.listenerCount()).toBe(1);
+    updates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+    expect(first.listenerCount()).toBe(0);
+    expect(second.listenerCount()).toBe(0);
+  });
+
+  it("throws on reentrant attach during source subscription and lets the outer attach proceed when caught", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const innerUser = vi.fn(() => () => {});
+    let reentrantError: unknown;
+    let combinedRef: Machine<any, any> | undefined;
+    const reentrant: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: (user) => {
+        try {
+          combinedRef!.attach(innerUser);
+        } catch (error) {
+          reentrantError = error;
+        }
+        const update = user({ state: "a", value: 1, actions: {} }, new AbortController().signal);
+        update({ state: "a", value: 1, actions: {} });
+        return () => {};
+      },
+    };
+    const combined = combine({ first: first.machine, reentrant });
+    combinedRef = combined;
+    const updates = vi.fn();
+
+    const detach = combined.attach(() => updates);
+
+    expect(reentrantError).toBeInstanceOf(Error);
+    expect((reentrantError as Error).message).toBe(
+      "combine: reentrant attach during source subscription",
+    );
+    expect(innerUser).not.toHaveBeenCalled();
+    expect(updates).toHaveBeenCalledTimes(1);
+
+    updates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+    expect(first.listenerCount()).toBe(0);
+  });
+
+  it("propagates an uncaught reentrant attach during source subscription and allows a retry", () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const innerUser = vi.fn(() => () => {});
+    let reenter = true;
+    let combinedRef: Machine<any, any> | undefined;
+    const reentrant: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: (user) => {
+        if (reenter) {
+          combinedRef!.attach(innerUser);
+        }
+        const update = user({ state: "a", value: 1, actions: {} }, new AbortController().signal);
+        update({ state: "a", value: 1, actions: {} });
+        return () => {};
+      },
+    };
+    const combined = combine({ first: first.machine, reentrant });
+    combinedRef = combined;
+    const cleanup = vi.fn();
+    const updates = vi.fn();
+
+    expect(() =>
+      combined.attach((_initial, signal) => {
+        signal.addEventListener("abort", cleanup);
+        return updates;
+      }),
+    ).toThrow("combine: reentrant attach during source subscription");
+
+    expect(innerUser).not.toHaveBeenCalled();
+    expect(updates).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(first.listenerCount()).toBe(0);
+
+    reenter = false;
+    const detach = combined.attach(() => updates);
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(first.listenerCount()).toBe(1);
+    detach();
+    expect(first.listenerCount()).toBe(0);
+  });
+
+  it("returns a no-op detach for an already-aborted reentrant attach during source subscription", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const innerUser = vi.fn(() => () => {});
+    let detachInner: (() => void) | undefined;
+    let combinedRef: Machine<any, any> | undefined;
+    const reentrant: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: (user) => {
+        detachInner = combinedRef!.attach(innerUser, AbortSignal.abort());
+        const update = user({ state: "a", value: 1, actions: {} }, new AbortController().signal);
+        update({ state: "a", value: 1, actions: {} });
+        return () => {};
+      },
+    };
+    const combined = combine({ first: first.machine, reentrant });
+    combinedRef = combined;
+    const updates = vi.fn();
+
+    const detach = combined.attach(() => updates);
+
+    expect(detachInner).toBeTypeOf("function");
+    expect(innerUser).not.toHaveBeenCalled();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detachInner!();
+
+    updates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+    expect(first.listenerCount()).toBe(0);
+  });
+
+  it("does not attach remaining sources when detached during subscription and allows a retry", async () => {
+    const second = createSource<"x" | "y", string>({ state: "x", value: "one" });
+    const external = new AbortController();
+    let abortOnce = true;
+    const aborting: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: (user) => {
+        if (abortOnce) {
+          abortOnce = false;
+          external.abort();
+        }
+        const update = user({ state: "a", value: 1, actions: {} }, new AbortController().signal);
+        update({ state: "a", value: 1, actions: {} });
+        return () => {};
+      },
+    };
+    const combined = combine({ aborting, second: second.machine });
+    const cleanup = vi.fn();
+    const updates = vi.fn();
+
+    const detach = combined.attach((_initial, signal) => {
+      signal.addEventListener("abort", cleanup);
+      return updates;
+    }, external.signal);
+
+    expect(updates).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(second.attach).not.toHaveBeenCalled();
+    detach();
+
+    const detachRetry = combined.attach(() => updates);
+    expect(second.attach).toHaveBeenCalledTimes(1);
+    expect(updates).toHaveBeenCalledTimes(1);
+    updates.mockClear();
+    second.emit("y", "two");
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detachRetry();
+    expect(second.listenerCount()).toBe(0);
+  });
+
+  it("does not read the latest snapshot after aborting during subscription", async () => {
+    type SourceSnapshot = { state: "a" | "b"; value: number };
+    let current: SourceSnapshot = { state: "a", value: 1 };
+    let reads = 0;
+    let abortOnce = true;
+    let failLatestRead = true;
+    const listeners = new Set<(snapshot: SourceSnapshot & { actions: NoActions }) => void>();
+    const failure = new Error("snapshot failed");
+    const source: Machine<SourceSnapshot, NoActions> = {
+      actions: {},
+      getSnapshot: () => {
+        reads++;
+        if (failLatestRead && reads === 2) {
+          throw failure;
+        }
+        return current;
+      },
+      attach: (user, signal) => {
+        const update = user({ ...current, actions: {} }, new AbortController().signal);
+        update({ ...current, actions: {} });
+        listeners.add(update);
+        const detach = () => listeners.delete(update);
+        signal?.addEventListener("abort", detach, { once: true });
+        if (abortOnce) {
+          abortOnce = false;
+          external.abort();
+        }
+        return detach;
+      },
+    };
+    const external = new AbortController();
+    const combined = combine({ source });
+    const cleanup = vi.fn();
+    const updates = vi.fn();
+
+    const detach = combined.attach((_initial, signal) => {
+      signal.addEventListener("abort", cleanup);
+      return updates;
+    }, external.signal);
+
+    expect(reads).toBe(1);
+    expect(updates).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(listeners.size).toBe(0);
+    detach();
+
+    failLatestRead = false;
+    const detachRetry = combined.attach(() => updates);
+    expect(reads).toBe(3);
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(listeners.size).toBe(1);
+
+    updates.mockClear();
+    current = { state: "b", value: 2 };
+    for (const listener of Array.from(listeners)) {
+      listener({ ...current, actions: {} });
+    }
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detachRetry();
+    expect(listeners.size).toBe(0);
+  });
+
+  it("allows reattaching from user cleanup when aborted during subscription", async () => {
+    const second = createSource<"x" | "y", string>({ state: "x", value: "one" });
+    const external = new AbortController();
+    let abortOnce = true;
+    const aborting: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: (user) => {
+        if (abortOnce) {
+          abortOnce = false;
+          external.abort();
+        }
+        const update = user({ state: "a", value: 1, actions: {} }, new AbortController().signal);
+        update({ state: "a", value: 1, actions: {} });
+        return () => {};
+      },
+    };
+    const combined = combine({ aborting, second: second.machine });
+    const outerUpdates = vi.fn();
+    const innerUpdates = vi.fn();
+    let detachInner: () => void = () => {};
+
+    const detachOuter = combined.attach((_initial, signal) => {
+      signal.addEventListener("abort", () => {
+        detachInner = combined.attach(() => innerUpdates);
+      });
+      return outerUpdates;
+    }, external.signal);
+
+    expect(outerUpdates).not.toHaveBeenCalled();
+    expect(innerUpdates).toHaveBeenCalledTimes(1);
+    expect(second.attach).toHaveBeenCalledTimes(1);
+    expect(second.listenerCount()).toBe(1);
+    detachOuter();
+
+    innerUpdates.mockClear();
+    second.emit("y", "two");
+    await flush();
+    expect(innerUpdates).toHaveBeenCalledTimes(1);
+
+    detachInner();
+    expect(second.listenerCount()).toBe(0);
+  });
+
+  it("allows reattaching from source cleanup when aborted during subscription", async () => {
+    type SourceSnapshot = { state: string; value: number };
+    let current: SourceSnapshot = { state: "a", value: 1 };
+    const sourceListeners = new Set<(snapshot: SourceSnapshot & { actions: NoActions }) => void>();
+    const third = createSource<"x" | "y", string>({ state: "x", value: "one" });
+    const external = new AbortController();
+    const innerUpdates = vi.fn();
+    const joinedUpdates = vi.fn();
+    let abortOnce = true;
+    let reattached = false;
+    let detachInner: () => void = () => {};
+    let detachJoined: () => void = () => {};
+    let combinedRef: Machine<any, any> | undefined;
+    const source: Machine<SourceSnapshot, NoActions> = {
+      actions: {},
+      getSnapshot: () => current,
+      attach: (user, signal) => {
+        const update = user({ ...current, actions: {} }, new AbortController().signal);
+        update({ ...current, actions: {} });
+        sourceListeners.add(update);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            sourceListeners.delete(update);
+            if (!reattached) {
+              reattached = true;
+              detachInner = combinedRef!.attach(() => innerUpdates);
+            }
+          },
+          { once: true },
+        );
+        return () => {
+          sourceListeners.delete(update);
+        };
+      },
+    };
+    const aborting: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: (user) => {
+        if (abortOnce) {
+          abortOnce = false;
+          external.abort();
+        }
+        const update = user({ state: "a", value: 1, actions: {} }, new AbortController().signal);
+        update({ state: "a", value: 1, actions: {} });
+        return () => {};
+      },
+    };
+    const combined = combine({ source, aborting, third: third.machine });
+    combinedRef = combined;
+    const outerUpdates = vi.fn();
+
+    const detachOuter = combined.attach((_initial, signal) => {
+      signal.addEventListener("abort", () => {
+        detachJoined = combined.attach(() => joinedUpdates);
+      });
+      return outerUpdates;
+    }, external.signal);
+
+    expect(outerUpdates).not.toHaveBeenCalled();
+    expect(innerUpdates).toHaveBeenCalledTimes(1);
+    expect(joinedUpdates).toHaveBeenCalledTimes(1);
+    expect(sourceListeners.size).toBe(1);
+    expect(third.attach).toHaveBeenCalledTimes(1);
+    expect(third.listenerCount()).toBe(1);
+    detachOuter();
+
+    innerUpdates.mockClear();
+    joinedUpdates.mockClear();
+    current = { state: "b", value: 2 };
+    for (const listener of Array.from(sourceListeners)) {
+      listener({ ...current, actions: {} });
+    }
+    await flush();
+    expect(innerUpdates).toHaveBeenCalledTimes(1);
+    expect(joinedUpdates).toHaveBeenCalledTimes(1);
+
+    detachInner();
+    expect(sourceListeners.size).toBe(1);
+    detachJoined();
+    expect(sourceListeners.size).toBe(0);
+    expect(third.listenerCount()).toBe(0);
+  });
+
+  it("ignores emissions from a subscription generation aborted during subscription", async () => {
+    type SourceSnapshot = { state: string; value: number };
+    let current: SourceSnapshot = { state: "a", value: 1 };
+    const sourceUpdates: ((snapshot: SourceSnapshot & { actions: NoActions }) => void)[] = [];
+    const source: Machine<SourceSnapshot, NoActions> = {
+      actions: {},
+      getSnapshot: () => current,
+      attach: (user) => {
+        const update = user({ ...current, actions: {} }, new AbortController().signal);
+        update({ ...current, actions: {} });
+        sourceUpdates.push(update);
+        return () => {};
+      },
+    };
+    const external = new AbortController();
+    let abortOnce = true;
+    const aborting: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => ({ state: "a", value: 1 }),
+      attach: (user) => {
+        if (abortOnce) {
+          abortOnce = false;
+          external.abort();
+        }
+        const update = user({ state: "a", value: 1, actions: {} }, new AbortController().signal);
+        update({ state: "a", value: 1, actions: {} });
+        return () => {};
+      },
+    };
+    const combined = combine({ source, aborting });
+    const outerUpdates = vi.fn();
+    const innerUpdates = vi.fn();
+
+    const detachOuter = combined.attach(() => outerUpdates, external.signal);
+    const detachInner = combined.attach(() => innerUpdates);
+
+    expect(outerUpdates).not.toHaveBeenCalled();
+    expect(innerUpdates).toHaveBeenCalledTimes(1);
+    expect(sourceUpdates).toHaveLength(2);
+    detachOuter();
+
+    innerUpdates.mockClear();
+    current = { state: "b", value: 2 };
+    sourceUpdates[0]({ ...current, actions: {} });
+    await flush();
+    expect(innerUpdates).not.toHaveBeenCalled();
+
+    sourceUpdates[1]({ ...current, actions: {} });
+    await flush();
+    expect(innerUpdates).toHaveBeenCalledTimes(1);
+
+    detachInner();
+  });
+
+  it("does not deliver to a listener detached by another listener during notify", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const firstUpdates = vi.fn();
+    const secondUpdates = vi.fn();
+    const secondCleanup = vi.fn();
+    let detachSecond: () => void = () => {};
+    let armed = false;
+
+    const detachFirst = combined.attach(() => (snapshot) => {
+      firstUpdates(snapshot);
+      if (armed) {
+        armed = false;
+        detachSecond();
+      }
+    });
+    detachSecond = combined.attach((_initial, signal) => {
+      signal.addEventListener("abort", secondCleanup);
+      return secondUpdates;
+    });
+    firstUpdates.mockClear();
+    secondUpdates.mockClear();
+    armed = true;
+
+    first.emit("b", 2);
+    await flush();
+
+    expect(firstUpdates).toHaveBeenCalledTimes(1);
+    expect(secondUpdates).not.toHaveBeenCalled();
+    expect(secondCleanup).toHaveBeenCalledTimes(1);
+    expect(first.listenerCount()).toBe(1);
+
+    first.emit("a", 3);
+    await flush();
+
+    expect(firstUpdates).toHaveBeenCalledTimes(2);
+    expect(secondUpdates).not.toHaveBeenCalled();
+    detachFirst();
+    expect(first.listenerCount()).toBe(0);
+  });
+
+  it("does not propagate the external abort reason", () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const external = new AbortController();
+    let signal: AbortSignal | undefined;
+
+    const detach = combined.attach((_initial, userSignal) => {
+      signal = userSignal;
+      return () => {};
+    }, external.signal);
+    const reason = new Error("external reason");
+    external.abort(reason);
+
+    expect(signal!.aborted).toBe(true);
+    expect(signal!.reason).not.toBe(reason);
+    expect((signal!.reason as Error).name).toBe("AbortError");
+    expect(first.listenerCount()).toBe(0);
+    detach();
+  });
+
+  it("releases sources before running user cleanup on detach", () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const listenerCountsDuringCleanup: number[] = [];
+
+    const detach = combined.attach((_initial, signal) => {
+      signal.addEventListener("abort", () => {
+        listenerCountsDuringCleanup.push(first.listenerCount());
+      });
+      return () => {};
+    });
+    detach();
+
+    expect(listenerCountsDuringCleanup).toEqual([0]);
+  });
+
+  it("allows reattaching from user cleanup on detach", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const updates = vi.fn();
+    let reattached = false;
+    let detachSecond: () => void = () => {};
+
+    const detach = combined.attach((_initial, signal) => {
+      signal.addEventListener("abort", () => {
+        if (!reattached) {
+          reattached = true;
+          detachSecond = combined.attach(() => updates);
+        }
+      });
+      return () => {};
+    });
+    detach();
+
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(first.attach).toHaveBeenCalledTimes(2);
+    expect(first.listenerCount()).toBe(1);
+
+    updates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+
+    detachSecond();
+    expect(first.listenerCount()).toBe(0);
+  });
+
+  it("allows reattaching from source cleanup during unsubscribe without losing the new subscription", async () => {
+    type SourceSnapshot = { state: string; value: number };
+    let current: SourceSnapshot = { state: "a", value: 1 };
+    const sourceListeners = new Set<(snapshot: SourceSnapshot & { actions: NoActions }) => void>();
+    const updates = vi.fn();
+    let reattached = false;
+    let detachSecond: () => void = () => {};
+    let combinedRef: Machine<any, any> | undefined;
+    const source: Machine<SourceSnapshot, NoActions> = {
+      actions: {},
+      getSnapshot: () => current,
+      attach: (user, signal) => {
+        const update = user({ ...current, actions: {} }, new AbortController().signal);
+        update({ ...current, actions: {} });
+        sourceListeners.add(update);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            sourceListeners.delete(update);
+            if (!reattached) {
+              reattached = true;
+              detachSecond = combinedRef!.attach(() => updates);
+            }
+          },
+          { once: true },
+        );
+        return () => {
+          sourceListeners.delete(update);
+        };
+      },
+    };
+    const combined = combine({ source });
+    combinedRef = combined;
+
+    const detach = combined.attach(() => () => {});
+    detach();
+
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(sourceListeners.size).toBe(1);
+
+    updates.mockClear();
+    current = { state: "b", value: 2 };
+    for (const listener of Array.from(sourceListeners)) {
+      listener({ ...current, actions: {} });
+    }
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+
+    detachSecond();
+    expect(sourceListeners.size).toBe(0);
+  });
+
+  it("allows reentrant attach from inside the user callback", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const combined = combine({ first: first.machine });
+    const outerUpdates = vi.fn();
+    const innerUpdates = vi.fn();
+    let detachInner: () => void = () => {};
+
+    const detachOuter = combined.attach(() => {
+      detachInner = combined.attach(() => innerUpdates);
+      return outerUpdates;
+    });
+
+    expect(first.attach).toHaveBeenCalledTimes(1);
+    expect(innerUpdates).toHaveBeenCalledTimes(1);
+    expect(outerUpdates).toHaveBeenCalledTimes(1);
+
+    innerUpdates.mockClear();
+    outerUpdates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(innerUpdates).toHaveBeenCalledTimes(1);
+    expect(outerUpdates).toHaveBeenCalledTimes(1);
+
+    detachInner();
+    expect(first.listenerCount()).toBe(1);
+    detachOuter();
+    expect(first.listenerCount()).toBe(0);
+  });
+
+  it("removes the external listener and propagates when the initial snapshot read throws", () => {
+    const failure = new Error("snapshot failed");
+    let broken = true;
+    const source: Machine<{ state: string; value: number }, NoActions> = {
+      actions: {},
+      getSnapshot: () => {
+        if (broken) {
+          throw failure;
+        }
+        return { state: "a", value: 1 };
+      },
+      attach: () => () => {},
+    };
+    const combined = combine({ source });
+    const external = new AbortController();
+    const removeExternalListener = vi.spyOn(external.signal, "removeEventListener");
+    const user = vi.fn(() => () => {});
+
+    expect(() => combined.attach(user, external.signal)).toThrow(failure);
+
+    expect(user).not.toHaveBeenCalled();
+    expect(removeExternalListener).toHaveBeenCalledWith("abort", expect.any(Function));
+
+    broken = false;
+    const detach = combined.attach(() => () => {});
+    detach();
+  });
+
+  it("releases sources and runs cleanup when the post-subscription snapshot read throws", async () => {
+    const first = createSource<"a" | "b", number>({ state: "a", value: 1 });
+    const failure = new Error("snapshot failed");
+    let reads = 0;
+    const wrapped: Machine<{ state: "a" | "b"; value: number }, NoActions> = {
+      actions: first.machine.actions,
+      getSnapshot: () => {
+        reads++;
+        if (reads === 2) {
+          throw failure;
+        }
+        return first.machine.getSnapshot();
+      },
+      attach: (user, signal) => first.machine.attach(user, signal),
+    };
+    const combined = combine({ first: wrapped });
+    const cleanup = vi.fn();
+    const updates = vi.fn();
+
+    expect(() =>
+      combined.attach((_initial, signal) => {
+        signal.addEventListener("abort", cleanup);
+        return updates;
+      }),
+    ).toThrow(failure);
+
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(updates).not.toHaveBeenCalled();
+    expect(first.listenerCount()).toBe(0);
+
+    const detach = combined.attach(() => updates);
+    expect(first.listenerCount()).toBe(1);
+    updates.mockClear();
+    first.emit("b", 2);
+    await flush();
+    expect(updates).toHaveBeenCalledTimes(1);
+    detach();
+  });
+});
