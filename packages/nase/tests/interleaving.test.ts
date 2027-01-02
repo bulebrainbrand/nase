@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { attachSession, type AttachListener } from "../src/attach";
 import { combine } from "../src/combine";
 import { defineMachine, type Snapshot } from "../src/index";
@@ -110,7 +110,7 @@ describe("attachSession interleaving during attach", () => {
         expect(releaseCount).toBe(registered && closed ? 1 : 0);
         expect(registry.size).toBe(closed ? 0 : 1);
         expect(updateCount).toBe(point === "firstUpdate" || !closed ? 1 : 0);
-        if (releaseCount === 1 && cleanupCount === 1) {
+        if (registered && closed) {
           expect(log.indexOf("release")).toBeLessThan(log.indexOf("cleanup"));
         }
 
@@ -227,6 +227,10 @@ type NotifyAction =
   | "throw";
 
 describe("machine notify interleaving", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   const actors = [0, 1] as const;
   const actions: NotifyAction[] = [
     "none",
@@ -355,14 +359,19 @@ describe("machine notify interleaving", () => {
           expect(errors).toEqual(action === "throw" ? [failure] : []);
           expect(violations).toEqual([]);
           records.forEach((record, index) => {
-            if (record.cleanupCount === 0) {
-              expect(record.values.at(-1)).toBe(9);
-            } else {
+            const cleanedUp =
+              index === actor
+                ? action === "detachSelf" || action === "abortSelf"
+                : action === "detachOther";
+            expect(record.cleanupCount).toBe(cleanedUp ? 1 : 0);
+            if (cleanedUp) {
               expect(record.values).toEqual(settled[index]);
+            } else {
+              expect(record.values.at(-1)).toBe(9);
             }
           });
-          if (third.current !== null && settledThird !== null) {
-            expect(third.current.values).toEqual([...settledThird, 9]);
+          if (action === "attachNew") {
+            expect(third.current?.values).toEqual([...(settledThird ?? []), 9]);
           }
 
           const finalValues = records.map((record) => [...record.values]);
@@ -375,9 +384,9 @@ describe("machine notify interleaving", () => {
           expect(errors).toEqual(action === "throw" ? [failure] : []);
           expect(records.map((record) => record.cleanupCount)).toEqual([1, 1]);
           expect(records.map((record) => record.values)).toEqual(finalValues);
-          if (third.current !== null) {
-            expect(third.current.cleanupCount).toBe(1);
-            expect(third.current.values).toEqual(finalThird);
+          if (action === "attachNew") {
+            expect(third.current?.cleanupCount).toBe(1);
+            expect(third.current?.values).toEqual(finalThird);
           }
           expect(violations).toEqual([]);
         } finally {
@@ -608,8 +617,11 @@ describe("combine interleaving during attach", () => {
         expect(harness.hasInner()).toBe(innerAttached);
         expect(harness.innerUpdateCount()).toBe(innerAttached ? 1 : 0);
         if (reentrantRejected) {
-          expect(harness.reattachError()).toBeInstanceOf(Error);
-          expect(String(harness.reattachError())).toContain("reentrant attach");
+          const reattachError = harness.reattachError();
+          expect(reattachError).toBeInstanceOf(Error);
+          expect(reattachError instanceof Error ? reattachError.message : null).toBe(
+            "combine: reentrant attach during source subscription",
+          );
         } else {
           expect(harness.reattachError()).toBeNull();
         }
