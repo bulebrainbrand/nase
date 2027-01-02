@@ -329,18 +329,20 @@ describe("machine notify interleaving", () => {
           expect(violations).toEqual([]);
           const actorRecord = records[actor];
           const otherRecord = records[1 - actor];
-          expect(actorRecord.values).toContain(1);
+          expect(actorRecord.values).toEqual(action === "dispatch" ? [1, 2] : [1]);
           expect(actorRecord.cleanupCount).toBe(
             action === "detachSelf" || action === "abortSelf" ? 1 : 0,
           );
           expect(otherRecord.cleanupCount).toBe(action === "detachOther" ? 1 : 0);
-          if (actor === 0 && (action === "detachOther" || action === "throw")) {
-            expect(otherRecord.values).toEqual([]);
-          }
-          if (action === "dispatch") {
-            expect(actorRecord.values).toEqual([1, 2]);
-            expect(otherRecord.values).toEqual(actor === 0 ? [2] : [1, 2]);
-          }
+          const otherMissesTurn = actor === 0 && (action === "detachOther" || action === "throw");
+          const expectedOther = otherMissesTurn
+            ? []
+            : action === "dispatch"
+              ? actor === 0
+                ? [2]
+                : [1, 2]
+              : [1];
+          expect(otherRecord.values).toEqual(expectedOther);
           if (action === "attachNew") {
             expect(third.current?.values).toEqual([1]);
           }
@@ -370,6 +372,7 @@ describe("machine notify interleaving", () => {
           machine.actions.idle.set(10);
           drain();
 
+          expect(errors).toEqual(action === "throw" ? [failure] : []);
           expect(records.map((record) => record.cleanupCount)).toEqual([1, 1]);
           expect(records.map((record) => record.values)).toEqual(finalValues);
           if (third.current !== null) {
